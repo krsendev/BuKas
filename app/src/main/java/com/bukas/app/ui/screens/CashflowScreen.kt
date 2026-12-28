@@ -108,50 +108,59 @@ fun CashflowScreen(
                     }
                 }
 
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(12.dp))
 
-                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                    RupiahText(
-                        amount = cashflow.totalLiquidCash,
-                        blurred = blurred,
-                        style = MaterialTheme.typography.displaySmall,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                }
-
-                Spacer(Modifier.height(14.dp))
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                GroupedSurface(
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp)
                 ) {
-                    cashflow.wallets.forEach { w ->
-                        BrandedWalletCard(
-                            wallet = w,
-                            selected = walletFilter == w.id,
-                            blurred = blurred,
-                            onClick = { onSelectWalletFilter(if (walletFilter == w.id) null else w.id) },
-                            onEdit = { onEditWallet(w) }
-                        )
-                    }
-                }
+                    Spacer(Modifier.height(16.dp))
 
-                if (activeWalletName != null) {
-                    Spacer(Modifier.height(10.dp))
-                    Row(modifier = Modifier.padding(horizontal = 16.dp)) {
-                        InputChip(
-                            selected = true,
-                            onClick = { onSelectWalletFilter(null) },
-                            label = { Text(activeWalletName) },
-                            trailingIcon = {
-                                Icon(AppIcons.Close, contentDescription = "Hapus filter", modifier = Modifier.size(14.dp))
-                            },
-                            shape = RoundedCornerShape(50)
+                    Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                        RupiahText(
+                            amount = cashflow.totalLiquidCash,
+                            blurred = blurred,
+                            style = MaterialTheme.typography.displaySmall,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
+
+                    Spacer(Modifier.height(14.dp))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        cashflow.wallets.forEach { w ->
+                            BrandedWalletCard(
+                                wallet = w,
+                                selected = walletFilter == w.id,
+                                blurred = blurred,
+                                onClick = { onSelectWalletFilter(if (walletFilter == w.id) null else w.id) },
+                                onEdit = { onEditWallet(w) }
+                            )
+                        }
+                    }
+
+                    if (activeWalletName != null) {
+                        Spacer(Modifier.height(10.dp))
+                        Row(modifier = Modifier.padding(horizontal = 14.dp)) {
+                            InputChip(
+                                selected = true,
+                                onClick = { onSelectWalletFilter(null) },
+                                label = { Text(activeWalletName) },
+                                trailingIcon = {
+                                    Icon(AppIcons.Close, contentDescription = "Hapus filter", modifier = Modifier.size(14.dp))
+                                },
+                                shape = RoundedCornerShape(50)
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(14.dp))
                 }
             }
         }

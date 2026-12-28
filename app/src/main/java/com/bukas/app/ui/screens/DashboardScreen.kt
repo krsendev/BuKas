@@ -452,7 +452,7 @@ fun DashboardScreen(
                                 onClick = { onOpenQuickCapture("", null) },
                                 shape = RoundedCornerShape(14.dp)
                             ) {
-                                Text("+ Catat pertama", fontWeight = FontWeight.Bold)
+                                Text("+ Catatan pertama", fontWeight = FontWeight.Bold)
                             }
                         }
                     }

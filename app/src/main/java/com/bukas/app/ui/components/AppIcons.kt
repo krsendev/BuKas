@@ -56,11 +56,16 @@ object AppIcons {
     val Settings: ImageVector by lazy {
         vec("Settings") {
             path(fill = null, stroke = SolidColor(Color.Black), strokeLineWidth = 1.85f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
-                moveTo(12f, 9f); arcToRelative(3f, 3f, 0f, true, false, 0.01f, 0f)
-                moveTo(12f, 3f); lineTo(12f, 5f); moveTo(12f, 19f); lineTo(12f, 21f)
-                moveTo(3f, 12f); lineTo(5f, 12f); moveTo(19f, 12f); lineTo(21f, 12f)
-                moveTo(5.6f, 5.6f); lineTo(7f, 7f); moveTo(17f, 17f); lineTo(18.4f, 18.4f)
-                moveTo(18.4f, 5.6f); lineTo(17f, 7f); moveTo(7f, 17f); lineTo(5.6f, 18.4f)
+                moveTo(9.87f, 5.44f); lineTo(10.17f, 2.58f); lineTo(13.83f, 2.58f); lineTo(14.13f, 5.44f)
+                lineTo(16.62f, 6.87f); lineTo(19.25f, 5.7f); lineTo(21.08f, 8.87f); lineTo(18.75f, 10.57f)
+                lineTo(18.75f, 13.43f); lineTo(21.08f, 15.13f); lineTo(19.25f, 18.3f); lineTo(16.62f, 17.13f)
+                lineTo(14.13f, 18.56f); lineTo(13.83f, 21.42f); lineTo(10.17f, 21.42f); lineTo(9.87f, 18.56f)
+                lineTo(7.38f, 17.13f); lineTo(4.75f, 18.3f); lineTo(2.92f, 15.13f); lineTo(5.25f, 13.43f)
+                lineTo(5.25f, 10.57f); lineTo(2.92f, 8.87f); lineTo(4.75f, 5.7f); lineTo(7.38f, 6.87f); close()
+                moveTo(15f, 12f)
+                arcToRelative(3f, 3f, 0f, true, false, -6f, 0f)
+                arcToRelative(3f, 3f, 0f, true, false, 6f, 0f)
+                close()
             }
         }
     }

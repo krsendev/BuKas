@@ -231,8 +231,8 @@ fun BrandedWalletCard(
         color = brand.cardBg,
         border = BorderStroke(borderWidth, borderColor),
         modifier = modifier
-            .width(204.dp)
-            .height(126.dp)
+            .width(188.dp)
+            .height(120.dp)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             // Subtle flat geometric brand stripe/arc (no glow or blur slop)

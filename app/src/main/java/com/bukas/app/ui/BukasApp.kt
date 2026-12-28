@@ -69,7 +69,7 @@ fun BukasApp(viewModel: MainViewModel) {
                                 Triple(0, "Beranda", AppIcons.Home),
                                 Triple(1, "Arus Kas", AppIcons.Wallet),
                                 Triple(2, "Hutang", AppIcons.Debt),
-                                Triple(3, "Atur", AppIcons.Settings)
+                                Triple(3, "Pengaturan", AppIcons.Settings)
                             )
                             navItems.forEach { (index, label, icon) ->
                                 val selected = activeTab == index
@@ -91,7 +91,9 @@ fun BukasApp(viewModel: MainViewModel) {
                                     label = {
                                         Text(
                                             label,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            softWrap = false
                                         )
                                     },
                                     colors = NavigationBarItemDefaults.colors(
