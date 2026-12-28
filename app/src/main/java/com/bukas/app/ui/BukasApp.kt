@@ -7,6 +7,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.bukas.app.BuildConfig
 import com.bukas.app.core.*
 import com.bukas.app.ui.components.*
 import com.bukas.app.ui.screens.*
@@ -184,7 +185,7 @@ fun BukasApp(viewModel: MainViewModel) {
                                 activeTab = 2
                             },
                             onOpenCashflow = { activeTab = 1 },
-                            onLoadSampleData = { viewModel.loadSampleData() }
+                            onLoadSampleData = if (BuildConfig.DEBUG) ({ viewModel.loadSampleData() }) else null
                         )
 
                         1 -> CashflowScreen(
@@ -257,7 +258,7 @@ fun BukasApp(viewModel: MainViewModel) {
                             onAddAccountClick = { showAddAccountDialog = true },
                             onExportJson = { viewModel.exportBackupJson() },
                             onImportJson = { viewModel.importBackupJson(it) },
-                            onLoadSampleData = { viewModel.loadSampleData() }
+                            onLoadSampleData = if (BuildConfig.DEBUG) ({ viewModel.loadSampleData() }) else null
                         )
                     }
                 }

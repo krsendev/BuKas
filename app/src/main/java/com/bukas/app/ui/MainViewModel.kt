@@ -4,6 +4,7 @@ import android.app.Application
 import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.bukas.app.BuildConfig
 import com.bukas.app.core.*
 import com.bukas.app.reminder.NotificationHelper
 import com.bukas.app.reminder.ReminderScheduler
@@ -388,6 +389,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun loadSampleData() {
+        if (!BuildConfig.DEBUG) return
         viewModelScope.launch {
             runCatching { repo.loadSampleData() }
                 .onSuccess { showMessage("Data contoh BuKas berhasil dimuat!") }

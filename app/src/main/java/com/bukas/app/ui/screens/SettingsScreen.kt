@@ -38,7 +38,7 @@ fun SettingsScreen(
     onAddAccountClick: () -> Unit,
     onExportJson: suspend () -> String,
     onImportJson: (String) -> Unit,
-    onLoadSampleData: () -> Unit
+    onLoadSampleData: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val ext = BukasThemeDefaults.colors
@@ -360,13 +360,15 @@ fun SettingsScreen(
                                 modifier = Modifier.weight(1f).height(42.dp)
                             ) { Text("Import JSON") }
                         }
-                        OutlinedButton(
-                            onClick = { confirmSample = true },
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, ext.border),
-                            modifier = Modifier.fillMaxWidth().height(42.dp)
-                        ) {
-                            Text("Muat data contoh", color = MaterialTheme.colorScheme.onSurface)
+                        if (onLoadSampleData != null) {
+                            OutlinedButton(
+                                onClick = { confirmSample = true },
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, ext.border),
+                                modifier = Modifier.fillMaxWidth().height(42.dp)
+                            ) {
+                                Text("Muat data contoh", color = MaterialTheme.colorScheme.onSurface)
+                            }
                         }
                     }
                 }
@@ -385,7 +387,7 @@ fun SettingsScreen(
         }
     }
 
-    if (confirmSample) {
+    if (confirmSample && onLoadSampleData != null) {
         AlertDialog(
             onDismissRequest = { confirmSample = false },
             shape = RoundedCornerShape(20.dp),

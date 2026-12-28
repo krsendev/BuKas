@@ -32,7 +32,7 @@ fun DashboardScreen(
     onWaDebt: (DebtDto) -> Unit,
     onOpenNetting: () -> Unit,
     onOpenCashflow: () -> Unit,
-    onLoadSampleData: () -> Unit
+    onLoadSampleData: (() -> Unit)? = null
 ) {
     val ext = BukasThemeDefaults.colors
     val blurred = dashboard.settings.privacyBlurEnabled
@@ -443,8 +443,17 @@ fun DashboardScreen(
                 EmptyMascotState(
                     title = "Belum ada catatan",
                     action = {
-                        Button(onClick = onLoadSampleData, shape = RoundedCornerShape(14.dp)) {
-                            Text("Muat data contoh", fontWeight = FontWeight.Bold)
+                        if (onLoadSampleData != null) {
+                            Button(onClick = onLoadSampleData, shape = RoundedCornerShape(14.dp)) {
+                                Text("Muat data contoh", fontWeight = FontWeight.Bold)
+                            }
+                        } else {
+                            Button(
+                                onClick = { onOpenQuickCapture("", null) },
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Text("+ Catat pertama", fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 )
