@@ -102,7 +102,7 @@ fun DebtHubScreen(
                     FilterChip(
                         selected = subTab == idx,
                         onClick = { subTab = idx },
-                        label = { Text(label, maxLines = 1) },
+                        label = { Text(label, maxLines = 1, style = MaterialTheme.typography.labelMedium) },
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f)
                     )

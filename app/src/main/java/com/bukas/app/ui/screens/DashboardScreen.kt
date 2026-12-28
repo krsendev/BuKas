@@ -85,7 +85,7 @@ fun DashboardScreen(
                 }
                 if (dashboard.settings.onTimeStreak > 0) {
                     StatusPill(
-                        text = "Streak ${dashboard.settings.onTimeStreak}x",
+                        text = "${dashboard.settings.onTimeStreak}x tepat",
                         containerColor = ext.warningSoft,
                         contentColor = ext.warning
                     )
@@ -135,17 +135,19 @@ fun DashboardScreen(
                                 style = MaterialTheme.typography.labelLarge,
                                 color = Color.White.copy(alpha = 0.86f)
                             )
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(Color.White.copy(alpha = 0.16f))
-                                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                            ) {
-                                Text(
-                                    text = "Gajian: ${Formatters.dateId(dashboard.nextPaydayEpochDay)}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White
-                                )
+                            if (dashboard.nextPaydayEpochDay > 0L) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(Color.White.copy(alpha = 0.16f))
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = "Gajian: ${Formatters.dateId(dashboard.nextPaydayEpochDay)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White
+                                    )
+                                }
                             }
                         }
                         Spacer(Modifier.height(6.dp))
