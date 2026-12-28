@@ -1,0 +1,733 @@
+package com.bukas.app.core
+
+import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.time.LocalDate
+
+class BukasRepository private constructor(private val dbPath: String) {
+    private val _revision = MutableStateFlow(0L)
+    val revision: StateFlow<Long> = _revision.asStateFlow()
+
+    @Volatile
+    private var initialized = false
+
+    private fun ensureInit() {
+        if (!initialized) {
+            synchronized(this) {
+                if (!initialized) {
+                    val res = BukasNativeBridge.nativeInit(dbPath)
+                    val obj = JSONObject(res)
+                    if (!obj.optBoolean("ok", false)) {
+                        throw IllegalStateException(obj.optString("error", "Gagal membuka database BuKas"))
+                    }
+                    initialized = true
+                }
+            }
+        }
+    }
+
+    private fun notifyChanged() {
+        _revision.value = _revision.value + 1L
+    }
+
+    private suspend fun callRaw(action: String, payload: JSONObject? = null): JSONObject =
+        withContext(Dispatchers.IO) {
+            ensureInit()
+            val req = JSONObject().apply {
+                put("action", action)
+                if (payload != null) put("payload", payload)
+            }
+            val resp = JSONObject(BukasNativeBridge.nativeCall(req.toString()))
+            if (!resp.optBoolean("ok", false)) {
+                throw IllegalStateException(resp.optString("error", "Terjadi kesalahan pada core BuKas"))
+            }
+            resp
+        }
+
+    suspend fun getDashboard(
+        todayEpochDay: Long = LocalDate.now().toEpochDay(),
+        year: Int = LocalDate.now().year,
+        month: Int = LocalDate.now().monthValue
+    ): DashboardSummaryDto {
+        val resp = callRaw(
+            "get_dashboard",
+            JSONObject()
+                .put("todayEpochDay", todayEpochDay)
+                .put("year", year)
+                .put("month", month)
+        )
+        return parseDashboard(resp.getJSONObject("data"))
+    }
+
+    suspend fun getCashflow(
+        year: Int,
+        month: Int,
+        walletFilter: String? = null,
+        typeFilter: String? = null
+    ): CashflowSummaryDto {
+        val payload = JSONObject()
+            .put("year", year)
+            .put("month", month)
+            .put("walletFilter", walletFilter ?: JSONObject.NULL)
+            .put("typeFilter", typeFilter ?: JSONObject.NULL)
+        return parseCashflow(callRaw("get_cashflow", payload).getJSONObject("data"))
+    }
+
+    suspend fun listWallets(): List<WalletDto> =
+        parseWalletList(callRaw("list_wallets").getJSONArray("data"))
+
+    suspend fun createWallet(
+        name: String,
+        walletType: WalletType,
+        colorHex: String,
+        initialBalance: Long,
+        isDefault: Boolean
+    ): WalletDto {
+        val obj = callRaw(
+            "create_wallet",
+            JSONObject()
+                .put("name", name)
+                .put("walletType", walletType.raw)
+                .put("colorHex", colorHex)
+                .put("initialBalance", initialBalance)
+                .put("isDefault", isDefault)
+        ).getJSONObject("data")
+        notifyChanged()
+        return parseWallet(obj)
+    }
+
+    suspend fun updateWallet(
+        id: String,
+        name: String,
+        walletType: WalletType,
+        colorHex: String,
+        initialBalance: Long,
+        isDefault: Boolean
+    ): WalletDto {
+        val obj = callRaw(
+            "update_wallet",
+            JSONObject()
+                .put("id", id)
+                .put("name", name)
+                .put("walletType", walletType.raw)
+                .put("colorHex", colorHex)
+                .put("initialBalance", initialBalance)
+                .put("isDefault", isDefault)
+        ).getJSONObject("data")
+        notifyChanged()
+        return parseWallet(obj)
+    }
+
+    suspend fun deleteWallet(id: String) {
+        callRaw("delete_wallet", JSONObject().put("id", id))
+        notifyChanged()
+    }
+
+    suspend fun createTransaction(
+        txType: TransactionType,
+        amount: Long,
+        walletId: String?,
+        toWalletId: String?,
+        category: String,
+        title: String,
+        note: String,
+        occurredEpochDay: Long = LocalDate.now().toEpochDay(),
+        receiptImagePath: String? = null
+    ): String {
+        val obj = callRaw(
+            "create_transaction",
+            JSONObject()
+                .put("txType", txType.raw)
+                .put("amount", amount)
+                .put("walletId", walletId ?: JSONObject.NULL)
+                .put("toWalletId", toWalletId ?: JSONObject.NULL)
+                .put("category", category)
+                .put("title", title)
+                .put("note", note)
+                .put("occurredEpochDay", occurredEpochDay)
+                .put("receiptImagePath", receiptImagePath ?: JSONObject.NULL)
+        ).getJSONObject("data")
+        notifyChanged()
+        return obj.getString("id")
+    }
+
+    suspend fun deleteTransaction(id: String) {
+        callRaw("delete_transaction", JSONObject().put("id", id))
+        notifyChanged()
+    }
+
+    suspend fun createDebt(
+        contactName: String,
+        contactPhone: String = "",
+        direction: DebtDirection,
+        amount: Long,
+        title: String,
+        category: String = "Talangan",
+        note: String = "",
+        createdEpochDay: Long = LocalDate.now().toEpochDay(),
+        dueDateEpochDay: Long? = null,
+        receiptImagePath: String? = null,
+        affectWallet: Boolean = false,
+        walletId: String? = null,
+        splitSelfAmount: Long = 0L
+    ): String {
+        val obj = callRaw(
+            "create_debt",
+            JSONObject()
+                .put("contactName", contactName)
+                .put("contactPhone", contactPhone)
+                .put("direction", direction.raw)
+                .put("amount", amount)
+                .put("title", title)
+                .put("category", category)
+                .put("note", note)
+                .put("createdEpochDay", createdEpochDay)
+                .put("dueDateEpochDay", dueDateEpochDay ?: JSONObject.NULL)
+                .put("receiptImagePath", receiptImagePath ?: JSONObject.NULL)
+                .put("affectWallet", affectWallet)
+                .put("walletId", walletId ?: JSONObject.NULL)
+                .put("splitSelfAmount", splitSelfAmount)
+        ).getJSONObject("data")
+        notifyChanged()
+        return obj.getString("id")
+    }
+
+    suspend fun deleteDebt(id: String) {
+        callRaw("delete_debt", JSONObject().put("id", id))
+        notifyChanged()
+    }
+
+    suspend fun recordPayment(
+        debtId: String,
+        amount: Long,
+        paidEpochDay: Long = LocalDate.now().toEpochDay(),
+        note: String = "",
+        receiptImagePath: String? = null,
+        affectWallet: Boolean = true,
+        walletId: String? = null
+    ) {
+        callRaw(
+            "record_payment",
+            JSONObject()
+                .put("debtId", debtId)
+                .put("amount", amount)
+                .put("paidEpochDay", paidEpochDay)
+                .put("note", note)
+                .put("receiptImagePath", receiptImagePath ?: JSONObject.NULL)
+                .put("affectWallet", affectWallet)
+                .put("walletId", walletId ?: JSONObject.NULL)
+        )
+        notifyChanged()
+    }
+
+    suspend fun listContacts(): List<ContactSummaryDto> =
+        parseContactSummaryList(callRaw("list_contacts").getJSONArray("data"))
+
+    suspend fun getContactDetail(contactId: String): ContactDetailDto =
+        parseContactDetail(
+            callRaw("get_contact_detail", JSONObject().put("contactId", contactId))
+                .getJSONObject("data")
+        )
+
+    suspend fun updateContact(id: String, name: String, phoneNumber: String, note: String) {
+        callRaw(
+            "update_contact",
+            JSONObject()
+                .put("id", id)
+                .put("name", name)
+                .put("phoneNumber", phoneNumber)
+                .put("note", note)
+        )
+        notifyChanged()
+    }
+
+    suspend fun listMutualOffsets(): List<MutualOffsetCandidateDto> {
+        val arr = callRaw("list_mutual_offsets").getJSONArray("data")
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                add(
+                    MutualOffsetCandidateDto(
+                        contactId = o.getString("contactId"),
+                        contactName = o.getString("contactName"),
+                        avatarColorHex = o.getString("avatarColorHex"),
+                        totalIOwe = o.getLong("totalIOwe"),
+                        totalOwedToMe = o.getLong("totalOwedToMe"),
+                        offsetAmount = o.getLong("offsetAmount"),
+                        netAfterDirection = o.getString("netAfterDirection"),
+                        netAfterAmount = o.getLong("netAfterAmount"),
+                        allocations = parseAllocations(o.getJSONArray("allocations"))
+                    )
+                )
+            }
+        }
+    }
+
+    suspend fun executeMutualOffset(
+        contactId: String,
+        todayEpochDay: Long = LocalDate.now().toEpochDay()
+    ): MutualOffsetResultDto {
+        val o = callRaw(
+            "execute_mutual_offset",
+            JSONObject()
+                .put("contactId", contactId)
+                .put("todayEpochDay", todayEpochDay)
+        ).getJSONObject("data")
+        notifyChanged()
+        return MutualOffsetResultDto(
+            offsetGroupId = o.getString("offsetGroupId"),
+            contactId = o.getString("contactId"),
+            contactName = o.getString("contactName"),
+            offsetAmount = o.getLong("offsetAmount"),
+            allocations = parseAllocations(o.getJSONArray("allocations")),
+            netAfterDirection = o.getString("netAfterDirection"),
+            netAfterAmount = o.getLong("netAfterAmount")
+        )
+    }
+
+    suspend fun simplifyGroup(entries: List<GroupDebtInput>): GroupSimplifyResultDto {
+        val arr = JSONArray()
+        entries.forEach { e ->
+            arr.put(
+                JSONObject()
+                    .put("from", e.from)
+                    .put("to", e.to)
+                    .put("amount", e.amount)
+                    .put("label", e.label)
+            )
+        }
+        val o = callRaw("simplify_group", JSONObject().put("entries", arr)).getJSONObject("data")
+        val transfers = o.getJSONArray("transfers").let { ta ->
+            buildList {
+                for (i in 0 until ta.length()) {
+                    val t = ta.getJSONObject(i)
+                    add(GroupTransferDto(t.getString("from"), t.getString("to"), t.getLong("amount")))
+                }
+            }
+        }
+        return GroupSimplifyResultDto(
+            originalTransactionCount = o.getInt("originalTransactionCount"),
+            simplifiedTransferCount = o.getInt("simplifiedTransferCount"),
+            transfers = transfers,
+            whatsappSummary = o.getString("whatsappSummary")
+        )
+    }
+
+    suspend fun parseQuickInput(
+        rawText: String,
+        todayEpochDay: Long = LocalDate.now().toEpochDay()
+    ): ParsedQuickInputDto {
+        val o = callRaw(
+            "parse_quick_input",
+            JSONObject()
+                .put("rawText", rawText)
+                .put("todayEpochDay", todayEpochDay)
+        ).getJSONObject("data")
+        return ParsedQuickInputDto(
+            rawText = o.getString("rawText"),
+            intent = QuickIntent.from(o.getString("intent")),
+            amount = o.optLongOrNull("amount"),
+            contactName = o.optStringOrNull("contactName"),
+            matchedContactId = o.optStringOrNull("matchedContactId"),
+            walletId = o.optStringOrNull("walletId"),
+            walletName = o.optStringOrNull("walletName"),
+            category = o.getString("category"),
+            title = o.getString("title"),
+            dueDateEpochDay = o.optLongOrNull("dueDateEpochDay"),
+            dueDateLabel = o.optStringOrNull("dueDateLabel"),
+            confidence = o.getDouble("confidence").toFloat()
+        )
+    }
+
+    suspend fun generateWaMessage(
+        contactName: String,
+        contactPhone: String,
+        tone: WaTone,
+        variationIndex: Int,
+        netAmount: Long,
+        direction: DebtDirection,
+        includeItems: Boolean,
+        includeAccounts: Boolean,
+        items: List<WaItemInput>,
+        paymentAccounts: List<PaymentAccountDto>
+    ): WaMessageResponse {
+        val itemsArr = JSONArray().apply {
+            items.forEach { it ->
+                put(
+                    JSONObject()
+                        .put("title", it.title)
+                        .put("remainingAmount", it.remainingAmount)
+                        .put("dueDateLabel", it.dueDateLabel ?: JSONObject.NULL)
+                )
+            }
+        }
+        val accArr = JSONArray().apply {
+            paymentAccounts.forEach { a ->
+                put(
+                    JSONObject()
+                        .put("id", a.id)
+                        .put("bankName", a.bankName)
+                        .put("accountNumber", a.accountNumber)
+                        .put("accountHolder", a.accountHolder)
+                )
+            }
+        }
+        val o = callRaw(
+            "generate_wa_message",
+            JSONObject()
+                .put("contactName", contactName)
+                .put("contactPhone", contactPhone)
+                .put("tone", tone.raw)
+                .put("variationIndex", variationIndex)
+                .put("netAmount", netAmount)
+                .put("direction", direction.raw)
+                .put("includeItems", includeItems)
+                .put("includeAccounts", includeAccounts)
+                .put("items", itemsArr)
+                .put("paymentAccounts", accArr)
+        ).getJSONObject("data")
+        return WaMessageResponse(
+            message = o.getString("message"),
+            normalizedPhone = o.getString("normalizedPhone"),
+            tone = WaTone.entries.find { it.raw == o.getString("tone") } ?: tone,
+            variationIndex = o.getInt("variationIndex"),
+            variationCount = o.getInt("variationCount")
+        )
+    }
+
+    suspend fun getSettings(): AppSettingsDto =
+        parseSettings(callRaw("get_settings").getJSONObject("data"))
+
+    suspend fun updateSettings(settings: AppSettingsDto): AppSettingsDto {
+        val accArr = JSONArray().apply {
+            settings.paymentAccounts.forEach { a ->
+                put(
+                    JSONObject()
+                        .put("id", a.id)
+                        .put("bankName", a.bankName)
+                        .put("accountNumber", a.accountNumber)
+                        .put("accountHolder", a.accountHolder)
+                )
+            }
+        }
+        val payload = JSONObject()
+            .put("paydayOfMonth", settings.paydayOfMonth)
+            .put("reminderEnabled", settings.reminderEnabled)
+            .put("reminderHour", settings.reminderHour)
+            .put("reminderMinute", settings.reminderMinute)
+            .put("microDebtThreshold", settings.microDebtThreshold)
+            .put("privacyBlurEnabled", settings.privacyBlurEnabled)
+            .put("themeMode", settings.themeMode)
+            .put("paymentAccounts", accArr)
+            .put("qrisImagePath", settings.qrisImagePath ?: JSONObject.NULL)
+            .put("onTimeStreak", settings.onTimeStreak)
+        val out = parseSettings(callRaw("update_settings", payload).getJSONObject("data"))
+        notifyChanged()
+        return out
+    }
+
+    suspend fun setPrivacyBlur(enabled: Boolean): AppSettingsDto {
+        val out = parseSettings(
+            callRaw("set_privacy_blur", JSONObject().put("enabled", enabled))
+                .getJSONObject("data")
+        )
+        notifyChanged()
+        return out
+    }
+
+    suspend fun getReminderSnapshot(
+        todayEpochDay: Long = LocalDate.now().toEpochDay()
+    ): ReminderSnapshotDto {
+        val o = callRaw(
+            "get_reminder_snapshot",
+            JSONObject().put("todayEpochDay", todayEpochDay)
+        ).getJSONObject("data")
+        return ReminderSnapshotDto(
+            todayEpochDay = o.getLong("todayEpochDay"),
+            isPayday = o.getBoolean("isPayday"),
+            overdueCount = o.getLong("overdueCount"),
+            overdueAmount = o.getLong("overdueAmount"),
+            dueTodayCount = o.getLong("dueTodayCount"),
+            dueTodayAmount = o.getLong("dueTodayAmount"),
+            dueTomorrowCount = o.getLong("dueTomorrowCount"),
+            dueTomorrowAmount = o.getLong("dueTomorrowAmount"),
+            activeIOweCount = o.getLong("activeIOweCount"),
+            activeIOweAmount = o.getLong("activeIOweAmount"),
+            reminderEnabled = o.getBoolean("reminderEnabled"),
+            reminderHour = o.getInt("reminderHour"),
+            reminderMinute = o.getInt("reminderMinute"),
+            summaryTitle = o.getString("summaryTitle"),
+            summaryBody = o.getString("summaryBody")
+        )
+    }
+
+    suspend fun exportBackupJson(): String =
+        callRaw("export_backup_json").getJSONObject("data").getString("json")
+
+    suspend fun importBackupJson(json: String): Map<String, Int> {
+        val o = callRaw("import_backup_json", JSONObject().put("json", json)).getJSONObject("data")
+        notifyChanged()
+        return buildMap {
+            o.keys().forEach { k -> put(k, o.getInt(k)) }
+        }
+    }
+
+    suspend fun loadSampleData(todayEpochDay: Long = LocalDate.now().toEpochDay()) {
+        callRaw("load_sample_data", JSONObject().put("todayEpochDay", todayEpochDay))
+        notifyChanged()
+    }
+
+    // ---- JSON parsers ----
+
+    private fun JSONObject.optStringOrNull(key: String): String? =
+        if (isNull(key)) null else optString(key).takeIf { it.isNotEmpty() }
+
+    private fun JSONObject.optLongOrNull(key: String): Long? =
+        if (isNull(key)) null else optLong(key)
+
+    private fun parseWallet(o: JSONObject) = WalletDto(
+        id = o.getString("id"),
+        name = o.getString("name"),
+        walletType = WalletType.from(o.getString("walletType")),
+        colorHex = o.getString("colorHex"),
+        initialBalance = o.getLong("initialBalance"),
+        currentBalance = o.getLong("currentBalance"),
+        isDefault = o.getBoolean("isDefault"),
+        createdAt = o.getLong("createdAt")
+    )
+
+    private fun parseWalletList(arr: JSONArray) = buildList {
+        for (i in 0 until arr.length()) add(parseWallet(arr.getJSONObject(i)))
+    }
+
+    private fun parseTransaction(o: JSONObject) = TransactionDto(
+        id = o.getString("id"),
+        txType = TransactionType.from(o.getString("txType")),
+        amount = o.getLong("amount"),
+        walletId = o.getString("walletId"),
+        walletName = o.getString("walletName"),
+        toWalletId = o.optStringOrNull("toWalletId"),
+        toWalletName = o.optStringOrNull("toWalletName"),
+        category = o.getString("category"),
+        title = o.getString("title"),
+        note = o.optString("note", ""),
+        occurredAt = o.getLong("occurredAt"),
+        occurredEpochDay = o.getLong("occurredEpochDay"),
+        isDebtRelated = o.getBoolean("isDebtRelated"),
+        linkedDebtId = o.optStringOrNull("linkedDebtId"),
+        linkedPaymentId = o.optStringOrNull("linkedPaymentId"),
+        receiptImagePath = o.optStringOrNull("receiptImagePath")
+    )
+
+    private fun parseTransactionList(arr: JSONArray) = buildList {
+        for (i in 0 until arr.length()) add(parseTransaction(arr.getJSONObject(i)))
+    }
+
+    private fun parseDebt(o: JSONObject) = DebtDto(
+        id = o.getString("id"),
+        contactId = o.getString("contactId"),
+        contactName = o.getString("contactName"),
+        contactPhone = o.optString("contactPhone", ""),
+        avatarColorHex = o.getString("avatarColorHex"),
+        direction = DebtDirection.from(o.getString("direction")),
+        originalAmount = o.getLong("originalAmount"),
+        remainingAmount = o.getLong("remainingAmount"),
+        title = o.getString("title"),
+        category = o.optString("category", "Lainnya"),
+        note = o.optString("note", ""),
+        createdAt = o.getLong("createdAt"),
+        createdEpochDay = o.getLong("createdEpochDay"),
+        dueDateEpochDay = o.optLongOrNull("dueDateEpochDay"),
+        status = DebtStatus.from(o.getString("status")),
+        receiptImagePath = o.optStringOrNull("receiptImagePath"),
+        settledAt = o.optLongOrNull("settledAt"),
+        settledEpochDay = o.optLongOrNull("settledEpochDay")
+    )
+
+    private fun parseDebtList(arr: JSONArray) = buildList {
+        for (i in 0 until arr.length()) add(parseDebt(arr.getJSONObject(i)))
+    }
+
+    private fun parsePayment(o: JSONObject) = PaymentRecordDto(
+        id = o.getString("id"),
+        debtId = o.getString("debtId"),
+        debtTitle = o.getString("debtTitle"),
+        amount = o.getLong("amount"),
+        paidAt = o.getLong("paidAt"),
+        paidEpochDay = o.getLong("paidEpochDay"),
+        method = PaymentMethod.from(o.getString("method")),
+        note = o.optString("note", ""),
+        receiptImagePath = o.optStringOrNull("receiptImagePath"),
+        offsetGroupId = o.optStringOrNull("offsetGroupId"),
+        walletId = o.optStringOrNull("walletId"),
+        walletName = o.optStringOrNull("walletName")
+    )
+
+    private fun parseContactSummary(o: JSONObject) = ContactSummaryDto(
+        id = o.getString("id"),
+        name = o.getString("name"),
+        phoneNumber = o.optString("phoneNumber", ""),
+        avatarColorHex = o.getString("avatarColorHex"),
+        note = o.optString("note", ""),
+        totalIOwe = o.getLong("totalIOwe"),
+        totalOwedToMe = o.getLong("totalOwedToMe"),
+        netBalance = o.getLong("netBalance"),
+        mutualOffsetAmount = o.getLong("mutualOffsetAmount"),
+        activeDebtCount = o.getLong("activeDebtCount"),
+        settledDebtCount = o.getLong("settledDebtCount"),
+        nearestDueEpochDay = o.optLongOrNull("nearestDueEpochDay")
+    )
+
+    private fun parseContactSummaryList(arr: JSONArray) = buildList {
+        for (i in 0 until arr.length()) add(parseContactSummary(arr.getJSONObject(i)))
+    }
+
+    private fun parseContactDetail(o: JSONObject): ContactDetailDto {
+        val ti = o.getJSONObject("trustInsight")
+        val pays = o.getJSONArray("payments")
+        return ContactDetailDto(
+            summary = parseContactSummary(o.getJSONObject("summary")),
+            trustInsight = TrustInsightDto(
+                settledCount = ti.getLong("settledCount"),
+                onTimeCount = ti.getLong("onTimeCount"),
+                onTimeRatePercent = ti.getLong("onTimeRatePercent"),
+                avgDaysToSettle = ti.getDouble("avgDaysToSettle"),
+                label = ti.getString("label")
+            ),
+            activeDebts = parseDebtList(o.getJSONArray("activeDebts")),
+            settledDebts = parseDebtList(o.getJSONArray("settledDebts")),
+            payments = buildList {
+                for (i in 0 until pays.length()) add(parsePayment(pays.getJSONObject(i)))
+            }
+        )
+    }
+
+    private fun parseAllocations(arr: JSONArray) = buildList {
+        for (i in 0 until arr.length()) {
+            val a = arr.getJSONObject(i)
+            add(
+                OffsetAllocationDto(
+                    debtId = a.getString("debtId"),
+                    debtTitle = a.getString("debtTitle"),
+                    direction = DebtDirection.from(a.getString("direction")),
+                    appliedAmount = a.getLong("appliedAmount"),
+                    remainingAfter = a.getLong("remainingAfter")
+                )
+            )
+        }
+    }
+
+    private fun parseSettings(o: JSONObject): AppSettingsDto {
+        val accs = o.getJSONArray("paymentAccounts")
+        return AppSettingsDto(
+            paydayOfMonth = o.getInt("paydayOfMonth"),
+            reminderEnabled = o.getBoolean("reminderEnabled"),
+            reminderHour = o.getInt("reminderHour"),
+            reminderMinute = o.getInt("reminderMinute"),
+            microDebtThreshold = o.getLong("microDebtThreshold"),
+            privacyBlurEnabled = o.getBoolean("privacyBlurEnabled"),
+            themeMode = o.getString("themeMode"),
+            paymentAccounts = buildList {
+                for (i in 0 until accs.length()) {
+                    val a = accs.getJSONObject(i)
+                    add(
+                        PaymentAccountDto(
+                            id = a.getString("id"),
+                            bankName = a.getString("bankName"),
+                            accountNumber = a.getString("accountNumber"),
+                            accountHolder = a.optString("accountHolder", "")
+                        )
+                    )
+                }
+            },
+            qrisImagePath = o.optStringOrNull("qrisImagePath"),
+            onTimeStreak = o.getInt("onTimeStreak")
+        )
+    }
+
+    private fun parseDashboard(o: JSONObject): DashboardSummaryDto {
+        val nudgesArr = o.getJSONArray("nudges")
+        return DashboardSummaryDto(
+            totalLiquidCash = o.getLong("totalLiquidCash"),
+            totalActiveIOwe = o.getLong("totalActiveIOwe"),
+            totalActiveOwedToMe = o.getLong("totalActiveOwedToMe"),
+            safeToSpend = o.getLong("safeToSpend"),
+            dueBeforePaydayIOwe = o.getLong("dueBeforePaydayIOwe"),
+            nextPaydayEpochDay = o.getLong("nextPaydayEpochDay"),
+            monthlyIncome = o.getLong("monthlyIncome"),
+            monthlyExpense = o.getLong("monthlyExpense"),
+            overdueDebts = parseDebtList(o.getJSONArray("overdueDebts")),
+            dueSoonDebts = parseDebtList(o.getJSONArray("dueSoonDebts")),
+            activeDebts = parseDebtList(o.getJSONArray("activeDebts")),
+            recentSettledDebts = parseDebtList(o.getJSONArray("recentSettledDebts")),
+            recentTransactions = parseTransactionList(o.getJSONArray("recentTransactions")),
+            mutualOffsetCount = o.getLong("mutualOffsetCount"),
+            nudges = buildList {
+                for (i in 0 until nudgesArr.length()) {
+                    val n = nudgesArr.getJSONObject(i)
+                    add(
+                        SmartNudgeDto(
+                            kind = n.getString("kind"),
+                            title = n.getString("title"),
+                            subtitle = n.getString("subtitle"),
+                            contactId = n.optStringOrNull("contactId"),
+                            amount = n.getLong("amount")
+                        )
+                    )
+                }
+            },
+            settings = parseSettings(o.getJSONObject("settings")),
+            wallets = parseWalletList(o.getJSONArray("wallets")),
+            contacts = parseContactSummaryList(o.getJSONArray("contacts"))
+        )
+    }
+
+    private fun parseCashflow(o: JSONObject): CashflowSummaryDto {
+        val cats = o.getJSONArray("expenseByCategory")
+        return CashflowSummaryDto(
+            year = o.getInt("year"),
+            month = o.getInt("month"),
+            totalLiquidCash = o.getLong("totalLiquidCash"),
+            monthlyIncome = o.getLong("monthlyIncome"),
+            monthlyExpense = o.getLong("monthlyExpense"),
+            monthlyNet = o.getLong("monthlyNet"),
+            debtInflow = o.getLong("debtInflow"),
+            debtOutflow = o.getLong("debtOutflow"),
+            wallets = parseWalletList(o.getJSONArray("wallets")),
+            expenseByCategory = buildList {
+                for (i in 0 until cats.length()) {
+                    val c = cats.getJSONObject(i)
+                    add(
+                        CategoryBreakdownDto(
+                            category = c.getString("category"),
+                            amount = c.getLong("amount"),
+                            percent = c.getDouble("percent"),
+                            count = c.getLong("count")
+                        )
+                    )
+                }
+            },
+            transactions = parseTransactionList(o.getJSONArray("transactions"))
+        )
+    }
+
+    companion object {
+        @Volatile
+        private var instance: BukasRepository? = null
+
+        fun getInstance(context: Context): BukasRepository {
+            return instance ?: synchronized(this) {
+                instance ?: BukasRepository(
+                    File(context.filesDir, "bukas.db").absolutePath
+                ).also { instance = it }
+            }
+        }
+    }
+}
