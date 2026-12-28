@@ -1,6 +1,5 @@
 package com.bukas.app.ui.screens
 
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -27,7 +26,6 @@ import com.bukas.app.core.*
 import com.bukas.app.ui.components.*
 import com.bukas.app.ui.theme.BukasThemeDefaults
 import kotlinx.coroutines.launch
-import java.io.File
 
 @Composable
 fun SettingsScreen(
@@ -77,10 +75,10 @@ fun SettingsScreen(
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri != null) {
-            runCatching {
-                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-            }.onSuccess { text ->
-                if (!text.isNullOrBlank()) onImportJson(text)
+            val text = Formatters.readUtf8TextBounded(context, uri)
+            when {
+                text == null -> Toast.makeText(context, "File backup terlalu besar atau gagal dibaca", Toast.LENGTH_SHORT).show()
+                text.isNotBlank() -> onImportJson(text)
             }
         }
     }
@@ -227,9 +225,7 @@ fun SettingsScreen(
 
                     HorizontalDivider(color = ext.border)
                     val qrisBmp = remember(settings.qrisImagePath) {
-                        settings.qrisImagePath?.let { path ->
-                            runCatching { File(path).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.absolutePath) } }.getOrNull()
-                        }
+                        Formatters.decodeSafeAppImage(context, settings.qrisImagePath, maxDim = 512)
                     }
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (qrisBmp != null) {

@@ -4,12 +4,16 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bukas.app.reminder.NotificationHelper
 import com.bukas.app.ui.BukasApp
 import com.bukas.app.ui.MainViewModel
@@ -34,6 +38,17 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
+            val uiState by viewModel.state.collectAsStateWithLifecycle()
+            LaunchedEffect(uiState.dashboard.settings.privacyBlurEnabled) {
+                if (uiState.dashboard.settings.privacyBlurEnabled) {
+                    window.setFlags(
+                        WindowManager.LayoutParams.FLAG_SECURE,
+                        WindowManager.LayoutParams.FLAG_SECURE
+                    )
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
+            }
             BukasApp(viewModel = viewModel)
         }
     }

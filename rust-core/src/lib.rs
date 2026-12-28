@@ -34,7 +34,10 @@ pub extern "system" fn Java_com_bukas_app_core_BukasNativeBridge_nativeInit<'loc
     let result = catch_unwind(AssertUnwindSafe(|| {
         let path: String = match env.get_string(&db_path) {
             Ok(p) => p.into(),
-            Err(e) => return format!(r#"{{"ok":false,"error":"Invalid dbPath: {}"}}"#, e),
+            Err(e) => {
+                return serde_json::json!({ "ok": false, "error": format!("Invalid dbPath: {}", e) })
+                    .to_string()
+            }
         };
         if DB_INSTANCE.get().is_some() {
             return r#"{"ok":true,"data":{"initialized":true,"reused":true}}"#.to_string();

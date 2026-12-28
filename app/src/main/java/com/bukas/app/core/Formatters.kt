@@ -1,6 +1,8 @@
 package com.bukas.app.core
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.graphics.Color as AndroidColor
 import java.io.File
@@ -104,17 +106,94 @@ object Formatters {
         }
     }
 
+    private const val MAX_IMAGE_BYTES = 10L * 1024L * 1024L
+    const val MAX_BACKUP_BYTES = 10L * 1024L * 1024L
+    private val ALLOWED_IMAGE_FOLDERS = setOf("receipts", "qris")
+
     fun copyUriToInternalStorage(context: Context, uri: Uri, folder: String, prefix: String): String? {
+        if (folder !in ALLOWED_IMAGE_FOLDERS) return null
+        val safePrefix = prefix.lowercase().replace("[^a-z0-9_-]".toRegex(), "").take(16).ifEmpty { "img" }
+        val mime = context.contentResolver.getType(uri)?.lowercase()
+        val ext = when (mime) {
+            "image/png" -> "png"
+            "image/webp" -> "webp"
+            else -> "jpg"
+        }
+        val dir = File(context.filesDir, folder).apply { mkdirs() }
+        val target = File(dir, "${safePrefix}_${UUID.randomUUID().toString().take(8)}.$ext")
         return try {
-            val dir = File(context.filesDir, folder).apply { mkdirs() }
-            val ext = context.contentResolver.getType(uri)?.substringAfterLast('/')?.take(4) ?: "jpg"
-            val target = File(dir, "${prefix}_${UUID.randomUUID().toString().take(8)}.$ext")
-            context.contentResolver.openInputStream(uri)?.use { input ->
+            val copied = context.contentResolver.openInputStream(uri)?.use { input ->
                 FileOutputStream(target).use { output ->
-                    input.copyTo(output)
+                    val buf = ByteArray(8192)
+                    var total = 0L
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        total += n
+                        if (total > MAX_IMAGE_BYTES) return@use false
+                        output.write(buf, 0, n)
+                    }
+                    total > 0L
                 }
-            } ?: return null
+            } ?: false
+            if (!copied) {
+                target.delete()
+                return null
+            }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(target.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                target.delete()
+                return null
+            }
             target.absolutePath
+        } catch (_: Exception) {
+            target.delete()
+            null
+        }
+    }
+
+    fun decodeSafeAppImage(context: Context, path: String?, maxDim: Int = 1280): Bitmap? {
+        if (path.isNullOrBlank()) return null
+        return try {
+            val candidate = File(path).canonicalFile
+            val allowedRoots = ALLOWED_IMAGE_FOLDERS.map { File(context.filesDir, it).canonicalFile }
+            val insideAllowed = allowedRoots.any { root ->
+                candidate.path.startsWith(root.path + File.separator)
+            }
+            if (!insideAllowed || !candidate.isFile) return null
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(candidate.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            var sampleSize = 1
+            val largest = maxOf(bounds.outWidth, bounds.outHeight)
+            while (largest / sampleSize > maxDim) {
+                sampleSize *= 2
+            }
+            BitmapFactory.decodeFile(
+                candidate.absolutePath,
+                BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun readUtf8TextBounded(context: Context, uri: Uri, maxBytes: Long = MAX_BACKUP_BYTES): String? {
+        return try {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(8192)
+                var total = 0L
+                while (true) {
+                    val n = input.read(buf)
+                    if (n <= 0) break
+                    total += n
+                    if (total > maxBytes) return null
+                    out.write(buf, 0, n)
+                }
+                out.toString(Charsets.UTF_8.name())
+            }
         } catch (_: Exception) {
             null
         }

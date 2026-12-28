@@ -1,6 +1,5 @@
 package com.bukas.app.ui.screens
 
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -16,12 +15,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.bukas.app.core.*
 import com.bukas.app.ui.components.*
 import com.bukas.app.ui.theme.BukasThemeDefaults
-import java.io.File
 import java.time.LocalDate
 
 @Composable
@@ -374,8 +373,9 @@ fun ContactDetailScreen(
     }
 
     previewReceiptPath?.let { path ->
+        val ctx = LocalContext.current
         val bmp = remember(path) {
-            runCatching { File(path).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.absolutePath) } }.getOrNull()
+            Formatters.decodeSafeAppImage(ctx, path, maxDim = 1280)
         }
         AlertDialog(
             onDismissRequest = { previewReceiptPath = null },

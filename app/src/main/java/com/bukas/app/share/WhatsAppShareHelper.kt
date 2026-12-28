@@ -16,16 +16,17 @@ object WhatsAppShareHelper {
 
     fun sendTextToWhatsApp(context: Context, normalizedPhone: String, message: String) {
         val encoded = Uri.encode(message)
-        if (normalizedPhone.isNotBlank()) {
-            val waIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$normalizedPhone?text=$encoded"))
+        val cleanPhone = normalizedPhone.filter { it.isDigit() }
+        if (cleanPhone.isNotEmpty()) {
+            val waIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$cleanPhone?text=$encoded"))
             waIntent.setPackage("com.whatsapp")
             if (tryStart(context, waIntent)) return
 
-            val waBiz = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$normalizedPhone?text=$encoded"))
+            val waBiz = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$cleanPhone?text=$encoded"))
             waBiz.setPackage("com.whatsapp.w4b")
             if (tryStart(context, waBiz)) return
 
-            val generic = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$normalizedPhone?text=$encoded"))
+            val generic = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$cleanPhone?text=$encoded"))
             if (tryStart(context, generic)) return
         }
 

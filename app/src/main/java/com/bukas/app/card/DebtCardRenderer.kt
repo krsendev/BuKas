@@ -45,11 +45,7 @@ object DebtCardRenderer {
         val visibleItems = if (includeItems) items.take(8) else emptyList()
         val visibleAccounts = if (includeAccounts) accounts.take(4) else emptyList()
         val qrisBitmap = if (includeAccounts && !qrisImagePath.isNullOrBlank()) {
-            try {
-                File(qrisImagePath).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.absolutePath) }
-            } catch (_: Exception) {
-                null
-            }
+            Formatters.decodeSafeAppImage(context, qrisImagePath, maxDim = 768)
         } else null
 
         var estHeight = 580f
@@ -321,6 +317,14 @@ object DebtCardRenderer {
             qrisImagePath = qrisImagePath
         )
         val dir = File(context.cacheDir, "shared_cards").apply { mkdirs() }
+        // Cleanup stale exported cards so sensitive debt images don't accumulate in cache
+        val cutoffMs = System.currentTimeMillis() - 3_600_000L
+        dir.listFiles()?.forEach { f ->
+            if (f.isFile && f.lastModified() < cutoffMs) {
+                f.delete()
+            }
+        }
+        dir.listFiles()?.filter { it.isFile }?.sortedByDescending { it.lastModified() }?.drop(2)?.forEach { it.delete() }
         val safeName = contactName.lowercase().replace("[^a-z0-9]".toRegex(), "_").take(20).ifEmpty { "teman" }
         val file = File(dir, "bukas_${safeName}_${System.currentTimeMillis()}.png")
         FileOutputStream(file).use { out ->

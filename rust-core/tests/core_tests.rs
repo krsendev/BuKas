@@ -390,3 +390,38 @@ fn test_anti_sungkan_wa_generator_and_phone_normalization() {
         assert_eq!(m0.normalized_phone, "6281234567890");
     }
 }
+
+#[test]
+fn test_import_backup_security_strips_paths_and_rejects_oversized() {
+    let mut db = BukasDb::open_in_memory().unwrap();
+    let today = ymd_to_epoch_day(2026, 12, 28).unwrap();
+    db.load_sample_data(today).unwrap();
+
+    let raw = db.export_backup_json().unwrap();
+    let mut val: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    val["settings"]["qrisImagePath"] = serde_json::json!("/etc/passwd");
+    val["debts"][0]["receiptImagePath"] = serde_json::json!("../../secret.png");
+    val["transactions"][0]["receiptImagePath"] = serde_json::json!("/data/local/tmp/x.jpg");
+
+    let mut target = BukasDb::open_in_memory().unwrap();
+    target
+        .import_backup_json(&serde_json::to_string(&val).unwrap())
+        .unwrap();
+    assert_eq!(target.get_settings().unwrap().qris_image_path, None);
+    let debts = target.list_active_debts().unwrap();
+    assert!(debts.iter().all(|d| d.receipt_image_path.is_none()));
+    let txs = target
+        .list_transactions_in_range(None, None, None, None, 50)
+        .unwrap();
+    assert!(txs.iter().all(|t| t.receipt_image_path.is_none()));
+
+    // Future schema version rejected
+    val["schemaVersion"] = serde_json::json!(999);
+    assert!(target
+        .import_backup_json(&serde_json::to_string(&val).unwrap())
+        .is_err());
+
+    // Oversized JSON (> 10 MB) rejected
+    let huge = " ".repeat(10 * 1024 * 1024 + 64);
+    assert!(target.import_backup_json(&huge).is_err());
+}

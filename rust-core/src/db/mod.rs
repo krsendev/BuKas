@@ -14,6 +14,9 @@ use crate::formatting::{
 use crate::models::*;
 use crate::netting::plan_mutual_offset;
 
+const MAX_BACKUP_JSON_BYTES: usize = 10 * 1024 * 1024;
+const MAX_BACKUP_ROWS_PER_TABLE: usize = 50_000;
+
 pub struct BukasDb {
     conn: Connection,
 }
@@ -1160,7 +1163,9 @@ impl BukasDb {
     ) -> Result<DashboardSummaryDto> {
         let settings = self.get_settings()?;
         let wallets = self.list_wallets()?;
-        let total_liquid_cash: i64 = wallets.iter().map(|w| w.current_balance).sum();
+        let total_liquid_cash: i64 = wallets
+            .iter()
+            .fold(0i64, |acc, w| acc.saturating_add(w.current_balance));
 
         let all_active = self.list_active_debts()?;
         let mut total_active_i_owe = 0i64;
@@ -1175,15 +1180,17 @@ impl BukasDb {
         for d in all_active {
             match d.direction {
                 DebtDirection::IOwe => {
-                    total_active_i_owe += d.remaining_amount;
+                    total_active_i_owe = total_active_i_owe.saturating_add(d.remaining_amount);
                     if let Some(due) = d.due_date_epoch_day {
                         if due <= next_payday {
-                            due_before_payday_i_owe += d.remaining_amount;
+                            due_before_payday_i_owe =
+                                due_before_payday_i_owe.saturating_add(d.remaining_amount);
                         }
                     }
                 }
                 DebtDirection::OwedToMe => {
-                    total_active_owed_to_me += d.remaining_amount;
+                    total_active_owed_to_me =
+                        total_active_owed_to_me.saturating_add(d.remaining_amount);
                 }
             }
             if let Some(due) = d.due_date_epoch_day {
@@ -1280,7 +1287,7 @@ impl BukasDb {
             total_liquid_cash,
             total_active_i_owe,
             total_active_owed_to_me,
-            safe_to_spend: total_liquid_cash - total_active_i_owe,
+            safe_to_spend: total_liquid_cash.saturating_sub(total_active_i_owe),
             due_before_payday_i_owe,
             next_payday_epoch_day: next_payday,
             monthly_income,
@@ -1306,7 +1313,9 @@ impl BukasDb {
         type_filter: Option<&str>,
     ) -> Result<CashflowSummaryDto> {
         let wallets = self.list_wallets()?;
-        let total_liquid_cash: i64 = wallets.iter().map(|w| w.current_balance).sum();
+        let total_liquid_cash: i64 = wallets
+            .iter()
+            .fold(0i64, |acc, w| acc.saturating_add(w.current_balance));
         let (m_start, m_end) = month_epoch_day_range(year, month);
 
         let monthly_income: i64 = self.conn.query_row(
@@ -1374,7 +1383,7 @@ impl BukasDb {
             total_liquid_cash,
             monthly_income,
             monthly_expense,
-            monthly_net: monthly_income - monthly_expense,
+            monthly_net: monthly_income.saturating_sub(monthly_expense),
             debt_inflow,
             debt_outflow,
             wallets,
@@ -1616,15 +1625,35 @@ impl BukasDb {
     }
 
     pub fn import_backup_json(&mut self, json: &str) -> Result<BTreeMap<String, usize>> {
+        if json.len() > MAX_BACKUP_JSON_BYTES {
+            return Err(BukasError::Validation(
+                "Ukuran file backup melebihi batas 10 MB".to_string(),
+            ));
+        }
         let payload: BackupPayload = serde_json::from_str(json)?;
         if payload.app != "BuKas" {
             return Err(BukasError::Validation(
                 "File JSON ini bukan backup resmi BuKas".to_string(),
             ));
         }
+        if payload.schema_version <= 0 || payload.schema_version > schema::CURRENT_SCHEMA_VERSION {
+            return Err(BukasError::Validation(
+                "Versi skema backup tidak didukung".to_string(),
+            ));
+        }
         if payload.wallets.is_empty() {
             return Err(BukasError::Validation(
                 "Backup tidak valid: minimal harus ada 1 dompet".to_string(),
+            ));
+        }
+        if payload.wallets.len() > MAX_BACKUP_ROWS_PER_TABLE
+            || payload.contacts.len() > MAX_BACKUP_ROWS_PER_TABLE
+            || payload.debts.len() > MAX_BACKUP_ROWS_PER_TABLE
+            || payload.payments.len() > MAX_BACKUP_ROWS_PER_TABLE
+            || payload.transactions.len() > MAX_BACKUP_ROWS_PER_TABLE
+        {
+            return Err(BukasError::Validation(
+                "Jumlah baris pada file backup melebihi batas aman".to_string(),
             ));
         }
 
@@ -1649,6 +1678,7 @@ impl BukasDb {
                 params![c.id, c.name, c.name_normalized, c.phone_number, c.avatar_color_hex, c.note, c.created_at],
             )?;
         }
+        // Strip untrusted filesystem paths on import (paths are device-local and non-portable)
         for d in &payload.debts {
             tx.execute(
                 "INSERT INTO debts (id, contact_id, direction, original_amount, remaining_amount, title, category, note,
@@ -1657,7 +1687,7 @@ impl BukasDb {
                 params![
                     d.id, d.contact_id, d.direction, d.original_amount, d.remaining_amount,
                     d.title, d.category, d.note, d.created_at, d.created_epoch_day,
-                    d.due_date_epoch_day, d.status, d.receipt_image_path, d.settled_at, d.settled_epoch_day
+                    d.due_date_epoch_day, d.status, Option::<String>::None, d.settled_at, d.settled_epoch_day
                 ],
             )?;
         }
@@ -1667,7 +1697,7 @@ impl BukasDb {
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                 params![
                     p.id, p.debt_id, p.amount, p.paid_at, p.paid_epoch_day, p.method, p.note,
-                    p.receipt_image_path, p.offset_group_id, p.wallet_id
+                    Option::<String>::None, p.offset_group_id, p.wallet_id
                 ],
             )?;
         }
@@ -1679,12 +1709,14 @@ impl BukasDb {
                 params![
                     t.id, t.tx_type, t.amount, t.wallet_id, t.to_wallet_id, t.category, t.title, t.note,
                     t.occurred_at, t.occurred_epoch_day, if t.is_debt_related { 1 } else { 0 },
-                    t.linked_debt_id, t.linked_payment_id, t.receipt_image_path
+                    t.linked_debt_id, t.linked_payment_id, Option::<String>::None
                 ],
             )?;
         }
         tx.commit()?;
-        self.update_settings(&payload.settings)?;
+        let mut sanitized_settings = payload.settings.clone();
+        sanitized_settings.qris_image_path = None;
+        self.update_settings(&sanitized_settings)?;
 
         let mut counts = BTreeMap::new();
         counts.insert("wallets".to_string(), payload.wallets.len());
