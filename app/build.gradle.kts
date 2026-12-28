@@ -5,7 +5,7 @@ plugins {
 
 android {
     namespace = "com.bukas.app"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.bukas.app"

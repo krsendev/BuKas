@@ -1,0 +1,405 @@
+package com.bukas.app.ui
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.bukas.app.core.*
+import com.bukas.app.ui.components.*
+import com.bukas.app.ui.screens.*
+import com.bukas.app.ui.theme.BukasTheme
+import com.bukas.app.ui.theme.BukasThemeDefaults
+import java.time.LocalDate
+
+@Composable
+fun BukasApp(viewModel: MainViewModel) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    var activeTab by remember { mutableIntStateOf(0) }
+    var debtInitialSubTab by remember { mutableIntStateOf(0) }
+
+    // Sheet & Dialog states
+    var showQuickCapture by remember { mutableStateOf(false) }
+    var quickCaptureInitialText by remember { mutableStateOf("") }
+    var quickCaptureInitialIntent by remember { mutableStateOf<QuickIntent?>(null) }
+    var payingDebt by remember { mutableStateOf<DebtDto?>(null) }
+    var offsetCandidate by remember { mutableStateOf<MutualOffsetCandidateDto?>(null) }
+    var showWalletDialog by remember { mutableStateOf(false) }
+    var editingWallet by remember { mutableStateOf<WalletDto?>(null) }
+    var showTransferDialog by remember { mutableStateOf(false) }
+    var showAddAccountDialog by remember { mutableStateOf(false) }
+
+    // Anti-Sungkan WA sheet state
+    data class WaTarget(
+        val contactName: String,
+        val contactPhone: String,
+        val direction: DebtDirection,
+        val netAmount: Long,
+        val totalOriginal: Long,
+        val items: List<WaItemInput>
+    )
+    var waTarget by remember { mutableStateOf<WaTarget?>(null) }
+
+    LaunchedEffect(state.snackbarMessage) {
+        state.snackbarMessage?.let { msg ->
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearMessage()
+        }
+    }
+
+    BukasTheme(themeMode = state.dashboard.settings.themeMode) {
+        val ext = BukasThemeDefaults.colors
+        val today = LocalDate.now().toEpochDay()
+
+        Scaffold(
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            containerColor = MaterialTheme.colorScheme.background,
+            floatingActionButton = {
+                if (state.selectedContactDetail == null && activeTab != 3) {
+                    FloatingActionButton(
+                        onClick = {
+                            quickCaptureInitialText = ""
+                            quickCaptureInitialIntent = null
+                            showQuickCapture = true
+                        },
+                        shape = RoundedCornerShape(18.dp),
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ) {
+                        Icon(AppIcons.Plus, contentDescription = "Catat Cepat")
+                    }
+                }
+            },
+            bottomBar = {
+                if (state.selectedContactDetail == null) {
+                    NavigationBar(
+                        containerColor = ext.cardBg,
+                        tonalElevation = 0.dp
+                    ) {
+                        val navItems = listOf(
+                            Triple(0, "Beranda", AppIcons.Home),
+                            Triple(1, "Arus Kas", AppIcons.Wallet),
+                            Triple(2, "Hutang", AppIcons.Debt),
+                            Triple(3, "Atur", AppIcons.Settings)
+                        )
+                        navItems.forEach { (index, label, icon) ->
+                            val selected = activeTab == index
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = {
+                                    activeTab = index
+                                    if (index == 2) debtInitialSubTab = 0
+                                },
+                                icon = {
+                                    if (index == 2 && state.dashboard.mutualOffsetCount > 0) {
+                                        BadgedBox(badge = { Badge { Text("${state.dashboard.mutualOffsetCount}") } }) {
+                                            Icon(icon, contentDescription = label)
+                                        }
+                                    } else {
+                                        Icon(icon, contentDescription = label)
+                                    }
+                                },
+                                label = {
+                                    Text(
+                                        label,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    indicatorColor = ext.incomeSoft,
+                                    unselectedIconColor = ext.mutedText,
+                                    unselectedTextColor = ext.mutedText
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                val detail = state.selectedContactDetail
+                if (detail != null) {
+                    ContactDetailScreen(
+                        detail = detail,
+                        blurred = state.dashboard.settings.privacyBlurEnabled,
+                        onBack = { viewModel.closeContactDetail() },
+                        onUpdateContact = { name, phone, note ->
+                            viewModel.updateContact(detail.summary.id, name, phone, note)
+                        },
+                        onOpenWaSheet = {
+                            val dir = if (detail.summary.netBalance >= 0) DebtDirection.OWED_TO_ME else DebtDirection.I_OWE
+                            val amt = kotlin.math.abs(detail.summary.netBalance).let {
+                                if (it > 0L) it else detail.activeDebts.firstOrNull()?.remainingAmount ?: 0L
+                            }
+                            val items = detail.activeDebts.map { d ->
+                                WaItemInput(
+                                    title = d.title,
+                                    remainingAmount = d.remainingAmount,
+                                    dueDateLabel = d.dueDateEpochDay?.let { Formatters.dueLabel(it, today) }
+                                )
+                            }
+                            val origSum = detail.activeDebts.filter { it.direction == dir }.sumOf { it.originalAmount }
+                            waTarget = WaTarget(
+                                contactName = detail.summary.name,
+                                contactPhone = detail.summary.phoneNumber,
+                                direction = dir,
+                                netAmount = amt,
+                                totalOriginal = origSum.coerceAtLeast(amt),
+                                items = items
+                            )
+                        },
+                        onPayDebt = { payingDebt = it },
+                        onDeleteDebt = { viewModel.deleteDebt(it) },
+                        onExecuteMutualOffset = {
+                            state.mutualOffsets.find { it.contactId == detail.summary.id }?.let {
+                                offsetCandidate = it
+                            }
+                        }
+                    )
+                } else {
+                    when (activeTab) {
+                        0 -> DashboardScreen(
+                            dashboard = state.dashboard,
+                            onToggleBlur = { viewModel.togglePrivacyBlur() },
+                            onOpenQuickCapture = { text, intent ->
+                                quickCaptureInitialText = text
+                                quickCaptureInitialIntent = intent
+                                showQuickCapture = true
+                            },
+                            onOpenDebtContact = { viewModel.openContactDetail(it) },
+                            onPayDebt = { payingDebt = it },
+                            onWaDebt = { d ->
+                                waTarget = WaTarget(
+                                    contactName = d.contactName,
+                                    contactPhone = d.contactPhone,
+                                    direction = d.direction,
+                                    netAmount = d.remainingAmount,
+                                    totalOriginal = d.originalAmount,
+                                    items = listOf(
+                                        WaItemInput(
+                                            title = d.title,
+                                            remainingAmount = d.remainingAmount,
+                                            dueDateLabel = d.dueDateEpochDay?.let { Formatters.dueLabel(it, today) }
+                                        )
+                                    )
+                                )
+                            },
+                            onOpenNetting = {
+                                debtInitialSubTab = 2
+                                activeTab = 2
+                            },
+                            onOpenCashflow = { activeTab = 1 },
+                            onLoadSampleData = { viewModel.loadSampleData() }
+                        )
+
+                        1 -> CashflowScreen(
+                            cashflow = state.cashflow,
+                            blurred = state.dashboard.settings.privacyBlurEnabled,
+                            walletFilter = state.cashflowWalletFilter,
+                            typeFilter = state.cashflowTypeFilter,
+                            onChangeMonth = { viewModel.changeMonth(it) },
+                            onSelectWalletFilter = { viewModel.setCashflowWalletFilter(it) },
+                            onSelectTypeFilter = { viewModel.setCashflowTypeFilter(it) },
+                            onAddWallet = {
+                                editingWallet = null
+                                showWalletDialog = true
+                            },
+                            onEditWallet = {
+                                editingWallet = it
+                                showWalletDialog = true
+                            },
+                            onTransfer = { showTransferDialog = true },
+                            onQuickAdd = { intent ->
+                                quickCaptureInitialText = ""
+                                quickCaptureInitialIntent = intent
+                                showQuickCapture = true
+                            },
+                            onDeleteTransaction = { viewModel.deleteTransaction(it) }
+                        )
+
+                        2 -> DebtHubScreen(
+                            dashboard = state.dashboard,
+                            mutualOffsets = state.mutualOffsets,
+                            groupResult = state.groupResult,
+                            initialSubTab = debtInitialSubTab,
+                            onOpenContact = { viewModel.openContactDetail(it) },
+                            onPayDebt = { payingDebt = it },
+                            onWaDebt = { d ->
+                                waTarget = WaTarget(
+                                    contactName = d.contactName,
+                                    contactPhone = d.contactPhone,
+                                    direction = d.direction,
+                                    netAmount = d.remainingAmount,
+                                    totalOriginal = d.originalAmount,
+                                    items = listOf(
+                                        WaItemInput(
+                                            title = d.title,
+                                            remainingAmount = d.remainingAmount,
+                                            dueDateLabel = d.dueDateEpochDay?.let { Formatters.dueLabel(it, today) }
+                                        )
+                                    )
+                                )
+                            },
+                            onRequestMutualOffset = { offsetCandidate = it },
+                            onSimplifyGroup = { viewModel.simplifyGroup(it) },
+                            onAddDebt = { intent ->
+                                quickCaptureInitialText = ""
+                                quickCaptureInitialIntent = intent
+                                showQuickCapture = true
+                            }
+                        )
+
+                        else -> SettingsScreen(
+                            settings = state.dashboard.settings,
+                            wallets = state.dashboard.wallets,
+                            onUpdateSettings = { viewModel.updateSettings(it) },
+                            onTestNotification = { viewModel.testNotification() },
+                            onAddWallet = {
+                                editingWallet = null
+                                showWalletDialog = true
+                            },
+                            onDeleteWallet = { viewModel.deleteWallet(it) },
+                            onAddAccountClick = { showAddAccountDialog = true },
+                            onExportJson = { viewModel.exportBackupJson() },
+                            onImportJson = { viewModel.importBackupJson(it) },
+                            onLoadSampleData = { viewModel.loadSampleData() }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Modals
+        if (showQuickCapture) {
+            QuickCaptureSheet(
+                initialText = quickCaptureInitialText,
+                initialIntent = quickCaptureInitialIntent,
+                wallets = state.dashboard.wallets,
+                contacts = state.dashboard.contacts,
+                paydayOfMonth = state.dashboard.settings.paydayOfMonth,
+                onParse = { viewModel.parseQuickInput(it) },
+                onDismiss = { showQuickCapture = false },
+                onSave = { intent, amount, title, category, note, contactName, contactPhone, walletId, toWalletId, dueDay, affectWallet, splitSelf, receiptPath ->
+                    viewModel.saveQuickCapture(
+                        intent = intent,
+                        amount = amount,
+                        title = title,
+                        category = category,
+                        note = note,
+                        contactName = contactName,
+                        contactPhone = contactPhone,
+                        walletId = walletId,
+                        toWalletId = toWalletId,
+                        dueDateEpochDay = dueDay,
+                        affectWallet = affectWallet,
+                        splitSelfAmount = splitSelf,
+                        receiptPath = receiptPath,
+                        onDone = { showQuickCapture = false }
+                    )
+                }
+            )
+        }
+
+        waTarget?.let { target ->
+            AntiSungkanSheet(
+                contactName = target.contactName,
+                contactPhone = target.contactPhone,
+                direction = target.direction,
+                netAmount = target.netAmount,
+                totalOriginal = target.totalOriginal,
+                items = target.items,
+                paymentAccounts = state.dashboard.settings.paymentAccounts,
+                qrisImagePath = state.dashboard.settings.qrisImagePath,
+                onGenerateMessage = { tone, variation, incItems, incAcc ->
+                    viewModel.generateWaMessage(
+                        contactName = target.contactName,
+                        contactPhone = target.contactPhone,
+                        tone = tone,
+                        variationIndex = variation,
+                        netAmount = target.netAmount,
+                        direction = target.direction,
+                        includeItems = incItems,
+                        includeAccounts = incAcc,
+                        items = target.items
+                    )
+                },
+                onDismiss = { waTarget = null }
+            )
+        }
+
+        payingDebt?.let { debt ->
+            PartialPaymentDialog(
+                debt = debt,
+                wallets = state.dashboard.wallets,
+                onDismiss = { payingDebt = null },
+                onConfirm = { amt, note, affect, walletId, receiptPath ->
+                    viewModel.recordPayment(
+                        debtId = debt.id,
+                        amount = amt,
+                        note = note,
+                        affectWallet = affect,
+                        walletId = walletId,
+                        receiptPath = receiptPath,
+                        onDone = { payingDebt = null }
+                    )
+                }
+            )
+        }
+
+        offsetCandidate?.let { cand ->
+            MutualOffsetConfirmDialog(
+                candidate = cand,
+                onDismiss = { offsetCandidate = null },
+                onConfirm = {
+                    viewModel.executeMutualOffset(cand.contactId) {
+                        offsetCandidate = null
+                    }
+                }
+            )
+        }
+
+        if (showWalletDialog) {
+            AddEditWalletDialog(
+                existing = editingWallet,
+                onDismiss = { showWalletDialog = false },
+                onSave = { name, type, color, initBal, isDef ->
+                    viewModel.saveWallet(editingWallet?.id, name, type, color, initBal, isDef)
+                    showWalletDialog = false
+                }
+            )
+        }
+
+        if (showTransferDialog) {
+            TransferDialog(
+                wallets = state.dashboard.wallets,
+                onDismiss = { showTransferDialog = false },
+                onConfirm = { from, to, amt, note ->
+                    viewModel.createTransfer(from, to, amt, note) {
+                        showTransferDialog = false
+                    }
+                }
+            )
+        }
+
+        if (showAddAccountDialog) {
+            AddPaymentAccountDialog(
+                onDismiss = { showAddAccountDialog = false },
+                onAdd = { acc ->
+                    viewModel.updateSettings { it.copy(paymentAccounts = it.paymentAccounts + acc) }
+                    showAddAccountDialog = false
+                }
+            )
+        }
+    }
+}
