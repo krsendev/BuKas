@@ -1,0 +1,24 @@
+[package]
+name = "bukas_core"
+version = "0.1.0"
+edition = "2021"
+description = "Offline-first Rust core engine for BuKas (Buku Kas & Hutang) powered by rusqlite"
+
+[lib]
+name = "bukas_core"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+rusqlite = { version = "0.32", features = ["bundled"] }
+jni = "0.21"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+uuid = { version = "1", features = ["v4"] }
+thiserror = "2"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = "symbols"
