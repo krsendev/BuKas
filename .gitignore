@@ -1,0 +1,35 @@
+# Local Android configuration
+local.properties
+
+# Gradle & Android build artifacts
+.gradle/
+build/
+app/build/
+*.apk
+*.aab
+*.ap_
+*.dex
+.cxx/
+
+# Rust build artifacts
+rust-core/target/
+
+# Generated native libraries (rebuild via ./scripts/build_rust_android.sh)
+app/src/main/jniLibs/
+
+# IDE & OS files
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+*.hprof
+
+# Signing keys
+*.jks
+*.keystore
+
+# Temporary captures & screenshots
+captures/
+screenshots/
+*.log
