@@ -4,6 +4,7 @@ import android.graphics.BitmapFactory
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -57,11 +58,16 @@ fun ContactDetailScreen(
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(c.name, style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        c.phoneNumber.ifBlank { "Nomor WhatsApp belum diisi" },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ext.mutedText
-                    )
+                    if (c.phoneNumber.isNotBlank()) {
+                        Text(c.phoneNumber, style = MaterialTheme.typography.bodySmall, color = ext.mutedText)
+                    } else {
+                        Text(
+                            "+ Nomor WA",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.clickable { showEditContact = true }
+                        )
+                    }
                 }
                 TextButton(onClick = { showEditContact = true }) { Text("Edit") }
             }
@@ -77,29 +83,57 @@ fun ContactDetailScreen(
                 else -> ext.expense
             }
             GroupedSurface(shape = RoundedCornerShape(20.dp)) {
-                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = when {
-                            isZero -> "Saldo bersih impas"
-                            isPositive -> "${c.name} hutang kamu"
-                            else -> "Kamu hutang ${c.name}"
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = ext.mutedText
-                    )
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        when {
+                            isZero -> Text("Impas", style = MaterialTheme.typography.labelMedium, color = ext.mutedText)
+                            isPositive -> {
+                                Icon(AppIcons.ArrowDownLeft, contentDescription = null, tint = ext.income, modifier = Modifier.size(14.dp))
+                                Text("Piutang", style = MaterialTheme.typography.labelMedium, color = ext.mutedText)
+                            }
+                            else -> {
+                                Icon(AppIcons.ArrowUpRight, contentDescription = null, tint = ext.expense, modifier = Modifier.size(14.dp))
+                                Text("Hutang", style = MaterialTheme.typography.labelMedium, color = ext.mutedText)
+                            }
+                        }
+                    }
                     RupiahText(
                         amount = kotlin.math.abs(c.netBalance),
                         blurred = blurred,
                         style = MaterialTheme.typography.displaySmall,
                         color = accent
                     )
-                    Text(
-                        text = if (blurred) "Nominal sedang disembunyikan"
-                        else "Hutangku ${Formatters.rupiah(c.totalIOwe)}, piutang ${Formatters.rupiah(c.totalOwedToMe)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ext.mutedText
-                    )
-                    Spacer(Modifier.height(8.dp))
+                    if (c.totalIOwe > 0L || c.totalOwedToMe > 0L) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Icon(AppIcons.ArrowUpRight, contentDescription = "Hutang", tint = ext.expense, modifier = Modifier.size(13.dp))
+                                RupiahText(
+                                    amount = c.totalIOwe,
+                                    blurred = blurred,
+                                    compact = true,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    color = ext.mutedText
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Icon(AppIcons.ArrowDownLeft, contentDescription = "Piutang", tint = ext.income, modifier = Modifier.size(13.dp))
+                                RupiahText(
+                                    amount = c.totalOwedToMe,
+                                    blurred = blurred,
+                                    compact = true,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    color = ext.mutedText
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
                     Button(
                         onClick = onOpenWaSheet,
                         shape = RoundedCornerShape(14.dp),
@@ -108,7 +142,7 @@ fun ContactDetailScreen(
                     ) {
                         Icon(AppIcons.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Kirim pesan WA & kartu PNG", fontWeight = FontWeight.Bold)
+                        Text("Kirim WA & kartu", fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -124,18 +158,25 @@ fun ContactDetailScreen(
                         Box(
                             modifier = Modifier
                                 .width(4.dp)
-                                .height(36.dp)
+                                .height(28.dp)
                                 .clip(RoundedCornerShape(50))
                                 .background(ext.warning)
                         )
                         Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Bisa saling potong", style = MaterialTheme.typography.titleSmall)
+                        Text("Saling potong", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(ext.warningSoft)
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Icon(AppIcons.Transfer, contentDescription = null, tint = ext.warning, modifier = Modifier.size(12.dp))
                             Text(
-                                if (blurred) "Potong dua arah tanpa transfer"
-                                else "Langsung potong ${Formatters.rupiah(c.mutualOffsetAmount)} tanpa keluar saldo dompet",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = ext.mutedText
+                                text = if (blurred) "Rp •••" else Formatters.rupiahCompact(c.mutualOffsetAmount),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+                                color = ext.warning
                             )
                         }
                         Spacer(Modifier.width(8.dp))
@@ -144,7 +185,7 @@ fun ContactDetailScreen(
                             shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = ext.warning, contentColor = Color.White),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                            modifier = Modifier.height(38.dp)
+                            modifier = Modifier.height(36.dp)
                         ) { Text("Potong") }
                     }
                 }
@@ -154,23 +195,45 @@ fun ContactDetailScreen(
         item {
             val ti = detail.trustInsight
             GroupedSurface {
-                Row(
+                Column(
                     modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(AppIcons.Shield, contentDescription = null, tint = ext.income, modifier = Modifier.size(22.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(ti.label, style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            if (ti.settledCount > 0) {
-                                "${ti.onTimeRatePercent}% tepat waktu, rata-rata ${ti.avgDaysToSettle} hari (${ti.settledCount} lunas)"
-                            } else {
-                                "Riwayat ketepatan hanya terlihat olehmu"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ext.mutedText
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(AppIcons.Shield, contentDescription = null, tint = ext.income, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(ti.label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (ti.settledCount > 0) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(ext.incomeSoft)
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Icon(AppIcons.Check, contentDescription = null, tint = ext.income, modifier = Modifier.size(12.dp))
+                                Text(
+                                    "${ti.onTimeRatePercent}%",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+                                    color = ext.income
+                                )
+                            }
+                            StatusPill(
+                                "${String.format("%.1f", ti.avgDaysToSettle).replace('.', ',')} hr",
+                                ext.softBg,
+                                MaterialTheme.colorScheme.onSurface
+                            )
+                            StatusPill(
+                                "${ti.settledCount} lunas",
+                                ext.softBg,
+                                ext.mutedText
+                            )
+                        } else {
+                            StatusPill("0 lunas", ext.softBg, ext.mutedText)
+                        }
                     }
                 }
             }
@@ -222,26 +285,32 @@ fun ContactDetailScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(p.debtTitle, style = MaterialTheme.typography.titleSmall)
-                                    val sub = buildString {
-                                        append(p.method.label)
-                                        append(", ")
-                                        append(Formatters.dateId(p.paidEpochDay))
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(p.method.label, style = MaterialTheme.typography.bodySmall, color = ext.mutedText)
                                         if (!p.walletName.isNullOrBlank()) {
-                                            append(", ")
-                                            append(p.walletName)
+                                            StatusPill(p.walletName, ext.softBg, ext.mutedText)
                                         }
                                     }
-                                    Text(sub, style = MaterialTheme.typography.bodySmall, color = ext.mutedText)
                                     if (p.note.isNotBlank()) {
                                         Text(p.note, style = MaterialTheme.typography.bodySmall, color = ext.mutedText)
                                     }
                                 }
-                                RupiahText(
-                                    amount = p.amount,
-                                    blurred = blurred,
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = if (p.method == PaymentMethod.MUTUAL_OFFSET) ext.warning else ext.income
-                                )
+                                Column(horizontalAlignment = Alignment.End) {
+                                    RupiahText(
+                                        amount = p.amount,
+                                        blurred = blurred,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = if (p.method == PaymentMethod.MUTUAL_OFFSET) ext.warning else ext.income
+                                    )
+                                    Text(
+                                        Formatters.dateShortId(p.paidEpochDay),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ext.mutedText
+                                    )
+                                }
                             }
                             if (idx < detail.payments.lastIndex) {
                                 HorizontalDivider(color = ext.border, modifier = Modifier.padding(horizontal = 14.dp))

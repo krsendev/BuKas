@@ -142,8 +142,8 @@ fun DebtHubScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         listOf(
-                            "ALL" to "Semua aktif",
-                            "I_OWE" to "Hutangku",
+                            "ALL" to "Semua",
+                            "I_OWE" to "Hutang",
                             "OWED_TO_ME" to "Piutang",
                             "SETTLED" to "Lunas (${dashboard.recentSettledDebts.size})"
                         ).forEach { (k, l) ->
@@ -159,10 +159,7 @@ fun DebtHubScreen(
                 val listToShow = if (debtFilter == "SETTLED") dashboard.recentSettledDebts else filteredActive
                 if (listToShow.isEmpty()) {
                     item {
-                        EmptyMascotState(
-                            title = "Belum ada catatan",
-                            subtitle = "Tambahkan hutang atau piutang agar pengingat jatuh tempo aktif."
-                        )
+                        EmptyMascotState(title = "Belum ada catatan")
                     }
                 } else {
                     item {
@@ -198,10 +195,7 @@ fun DebtHubScreen(
                 }
                 if (filteredContacts.isEmpty()) {
                     item {
-                        EmptyMascotState(
-                            title = "Belum ada kontak",
-                            subtitle = "Kontak otomatis dibuat saat kamu mencatat hutang atau piutang pertama."
-                        )
+                        EmptyMascotState(title = "Belum ada kontak")
                     }
                 } else {
                     item {
@@ -219,16 +213,13 @@ fun DebtHubScreen(
 
             2 -> {
                 item {
-                    SectionHeader(
-                        title = "Saling potong dua arah",
-                        subtitle = "Tutup saldo silang tanpa transfer uang"
-                    )
+                    SectionHeader(title = "Saling potong")
                 }
                 if (mutualOffsets.isEmpty()) {
                     item {
                         GroupedSurface {
                             Text(
-                                text = "Belum ada kontak dengan hutang dan piutang dua arah.",
+                                text = "Belum ada saldo silang",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = ext.mutedText,
                                 modifier = Modifier.padding(16.dp)
@@ -244,29 +235,83 @@ fun DebtHubScreen(
                                     verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        ContactAvatar(cand.contactName, cand.avatarColorHex, 40.dp)
+                                        ContactAvatar(cand.contactName, cand.avatarColorHex, 38.dp)
                                         Spacer(Modifier.width(12.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(cand.contactName, style = MaterialTheme.typography.titleMedium)
-                                            Text(
-                                                if (blurred) "Saldo dua arah bisa dipotong"
-                                                else "Hutang ${Formatters.rupiah(cand.totalIOwe)} dan piutang ${Formatters.rupiah(cand.totalOwedToMe)}",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = ext.mutedText
-                                            )
+                                        Text(
+                                            cand.contactName,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        val netColor = when (cand.netAfterDirection) {
+                                            "OWED_TO_ME" -> ext.income
+                                            "I_OWE" -> ext.expense
+                                            else -> ext.mutedText
                                         }
                                         StatusPill(
-                                            text = if (blurred) "Bisa potong" else Formatters.rupiahCompact(cand.offsetAmount),
-                                            containerColor = ext.warningSoft,
-                                            contentColor = ext.warning
+                                            text = if (cand.netAfterDirection == "SETTLED") "Impas"
+                                            else if (blurred) "Sisa •••"
+                                            else "Sisa ${Formatters.rupiahCompact(cand.netAfterAmount)}",
+                                            containerColor = ext.softBg,
+                                            contentColor = netColor
                                         )
                                     }
+
+                                    // Visual 2-way balance strip
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(ext.softBg)
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            Icon(AppIcons.ArrowUpRight, contentDescription = "Hutang", tint = ext.expense, modifier = Modifier.size(14.dp))
+                                            RupiahText(
+                                                amount = cand.totalIOwe,
+                                                blurred = blurred,
+                                                compact = true,
+                                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                                color = ext.expense
+                                            )
+                                        }
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .clip(RoundedCornerShape(50))
+                                                .background(ext.warningSoft)
+                                        ) {
+                                            Icon(AppIcons.Transfer, contentDescription = null, tint = ext.warning, modifier = Modifier.size(15.dp))
+                                        }
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            Icon(AppIcons.ArrowDownLeft, contentDescription = "Piutang", tint = ext.income, modifier = Modifier.size(14.dp))
+                                            RupiahText(
+                                                amount = cand.totalOwedToMe,
+                                                blurred = blurred,
+                                                compact = true,
+                                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                                color = ext.income
+                                            )
+                                        }
+                                    }
+
                                     Button(
                                         onClick = { onRequestMutualOffset(cand) },
                                         shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier.fillMaxWidth().height(42.dp)
                                     ) {
-                                        Text("Saling potong sekarang", fontWeight = FontWeight.Bold)
+                                        Text(
+                                            if (blurred) "Potong" else "Potong ${Formatters.rupiahCompact(cand.offsetAmount)}",
+                                            fontWeight = FontWeight.Bold
+                                        )
                                     }
                                 }
                                 if (idx < mutualOffsets.lastIndex) {
@@ -279,8 +324,7 @@ fun DebtHubScreen(
 
                 item {
                     SectionHeader(
-                        title = "Simplifikasi patungan grup",
-                        subtitle = "Cari skema transfer paling sedikit",
+                        title = "Patungan grup",
                         trailing = {
                             TextButton(onClick = {
                                 val demo = listOf(
@@ -290,7 +334,7 @@ fun DebtHubScreen(
                                 )
                                 groupEntries = demo
                                 onSimplifyGroup(demo)
-                            }) { Text("Muat contoh") }
+                            }) { Text("Contoh") }
                         }
                     )
                 }
@@ -360,17 +404,34 @@ fun DebtHubScreen(
 
                             groupResult?.let { res ->
                                 HorizontalDivider(color = ext.border)
-                                Text(
-                                    "Dari ${res.originalTransactionCount} catatan jadi ${res.simplifiedTransferCount} transfer",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = ext.income
-                                )
-                                res.transfers.forEach { t ->
-                                    Text(
-                                        "${t.from} transfer ke ${t.to}: ${Formatters.rupiah(t.amount, blurred)}",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.SemiBold
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    StatusPill(
+                                        text = "${res.originalTransactionCount} → ${res.simplifiedTransferCount} transfer",
+                                        containerColor = ext.incomeSoft,
+                                        contentColor = ext.income
                                     )
+                                }
+                                res.transfers.forEach { t ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            "${t.from} → ${t.to}",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                        RupiahText(
+                                            amount = t.amount,
+                                            blurred = blurred,
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
                                 }
                                 OutlinedButton(
                                     onClick = {
@@ -381,7 +442,7 @@ fun DebtHubScreen(
                                 ) {
                                     Icon(AppIcons.Copy, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Salin ringkasan WA")
+                                    Text("Salin WA")
                                 }
                             }
                         }
@@ -413,18 +474,49 @@ private fun ContactListRow(
     ) {
         ContactAvatar(c.name, c.avatarColorHex, 40.dp)
         Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(c.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val subtitle = when {
-                c.activeDebtCount == 0L -> "${c.settledDebtCount} catatan lunas"
-                c.netBalance > 0 -> "Dia hutang kamu"
-                c.netBalance < 0 -> "Kamu hutang dia"
-                else -> "Saldo impas dua arah"
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(c.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (c.mutualOffsetAmount > 0) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(ext.warningSoft)
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.Transfer,
+                            contentDescription = "Bisa saling potong",
+                            tint = ext.warning,
+                            modifier = Modifier.size(12.dp)
+                        )
+                    }
+                }
             }
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = ext.mutedText)
-            if (c.mutualOffsetAmount > 0) {
-                Spacer(Modifier.height(4.dp))
-                StatusPill("Bisa saling potong", ext.warningSoft, ext.warning)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                when {
+                    c.activeDebtCount == 0L -> {
+                        Text("${c.settledDebtCount} lunas", style = MaterialTheme.typography.labelSmall, color = ext.mutedText)
+                    }
+                    c.netBalance > 0 -> {
+                        Icon(AppIcons.ArrowDownLeft, contentDescription = null, tint = ext.income, modifier = Modifier.size(12.dp))
+                        Text("Piutang", style = MaterialTheme.typography.labelSmall, color = ext.mutedText)
+                    }
+                    c.netBalance < 0 -> {
+                        Icon(AppIcons.ArrowUpRight, contentDescription = null, tint = ext.expense, modifier = Modifier.size(12.dp))
+                        Text("Hutang", style = MaterialTheme.typography.labelSmall, color = ext.mutedText)
+                    }
+                    else -> {
+                        Text("Impas", style = MaterialTheme.typography.labelSmall, color = ext.mutedText)
+                    }
+                }
             }
         }
         Column(horizontalAlignment = Alignment.End) {

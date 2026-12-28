@@ -172,7 +172,7 @@ fun SectionHeader(
 @Composable
 fun EmptyMascotState(
     title: String,
-    subtitle: String,
+    subtitle: String? = null,
     action: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -180,26 +180,28 @@ fun EmptyMascotState(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 28.dp, horizontal = 24.dp),
+            .padding(vertical = 24.dp, horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        BukasMascotAvatar(size = 80.dp)
-        Spacer(Modifier.height(14.dp))
+        BukasMascotAvatar(size = 76.dp)
+        Spacer(Modifier.height(12.dp))
         Text(
             text = title,
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onBackground,
             textAlign = TextAlign.Center
         )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = subtitle,
-            style = MaterialTheme.typography.bodyMedium,
-            color = ext.mutedText,
-            textAlign = TextAlign.Center
-        )
+        if (!subtitle.isNullOrBlank()) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = ext.mutedText,
+                textAlign = TextAlign.Center
+            )
+        }
         if (action != null) {
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
             action()
         }
     }
@@ -268,21 +270,34 @@ fun DebtListRow(
 
         if (paid > 0 && debt.remainingAmount > 0) {
             Spacer(Modifier.height(10.dp))
-            LinearProgressIndicator(
-                progress = { progress },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(5.dp)
-                    .clip(RoundedCornerShape(50)),
-                color = accent,
-                trackColor = ext.softBg
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = if (blurred) "Sudah dicicil sebagian" else "Terbayar ${Formatters.rupiah(paid)} dari ${Formatters.rupiah(debt.originalAmount)}",
-                style = MaterialTheme.typography.labelSmall,
-                color = ext.mutedText
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(ext.softBg)
+                ) {
+                    if (progress > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(progress)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(50))
+                                .background(accent)
+                        )
+                    }
+                }
+                Text(
+                    text = "${(progress * 100).toInt()}%",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = ext.mutedText
+                )
+            }
         }
 
         if (debt.remainingAmount > 0 && (onPayClick != null || onWaClick != null)) {
@@ -299,8 +314,15 @@ fun DebtListRow(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                         modifier = Modifier.weight(1f).height(38.dp)
                     ) {
+                        Icon(
+                            imageVector = AppIcons.Check,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
                         Text(
-                            text = if (isOwedToMe) "Catat bayar" else "Bayar / cicil",
+                            text = "Bayar",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -318,8 +340,15 @@ fun DebtListRow(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                         modifier = Modifier.weight(1f).height(38.dp)
                     ) {
+                        Icon(
+                            imageVector = AppIcons.Chat,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
                         Text(
-                            text = if (isOwedToMe) "Ingatkan WA" else "Konfirmasi WA",
+                            text = "WA",
                             style = MaterialTheme.typography.labelMedium
                         )
                     }
@@ -339,7 +368,7 @@ fun CategoryDonutChart(
     val ext = BukasThemeDefaults.colors
     if (categories.isEmpty() || totalExpense <= 0L) {
         Text(
-            text = "Belum ada pengeluaran murni di bulan ini.",
+            text = "Belum ada pengeluaran",
             style = MaterialTheme.typography.bodyMedium,
             color = ext.mutedText,
             modifier = modifier.padding(vertical = 8.dp)

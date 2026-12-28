@@ -60,6 +60,16 @@ object Formatters {
         return "${d.dayOfMonth} ${MONTHS_ID[d.monthValue]} ${d.year}"
     }
 
+    fun dayMonthId(epochDay: Long): String {
+        val d = LocalDate.ofEpochDay(epochDay)
+        return "${d.dayOfMonth} ${MONTHS_ID[d.monthValue]}"
+    }
+
+    fun dateShortId(epochDay: Long, todayYear: Int = LocalDate.now().year): String {
+        val d = LocalDate.ofEpochDay(epochDay)
+        return if (d.year == todayYear) "${d.dayOfMonth} ${MONTHS_ID[d.monthValue]}" else dateId(epochDay)
+    }
+
     fun monthYearId(year: Int, month: Int): String {
         return "${MONTHS_FULL_ID[month.coerceIn(1, 12)]} $year"
     }

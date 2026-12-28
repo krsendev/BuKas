@@ -57,12 +57,26 @@ fun CashflowScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
                 ) {
-                    Text(
-                        text = "Dompet & Saldo",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = "Dompet & Saldo",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        StatusPill(
+                            text = "${cashflow.wallets.size}",
+                            containerColor = ext.softBg,
+                            contentColor = ext.mutedText
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedButton(
                             onClick = onTransfer,
                             enabled = cashflow.wallets.size >= 2,
@@ -71,10 +85,11 @@ fun CashflowScreen(
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                             modifier = Modifier.height(36.dp)
                         ) {
-                            Text(
-                                text = "Transfer",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurface
+                            Icon(
+                                imageVector = AppIcons.Transfer,
+                                contentDescription = "Transfer",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                         Button(
@@ -93,15 +108,9 @@ fun CashflowScreen(
                     }
                 }
 
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
 
-                Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-                    Text(
-                        text = "Total saldo di ${cashflow.wallets.size} dompet",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ext.mutedText
-                    )
-                    Spacer(Modifier.height(2.dp))
+                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                     RupiahText(
                         amount = cashflow.totalLiquidCash,
                         blurred = blurred,
@@ -136,7 +145,7 @@ fun CashflowScreen(
                         InputChip(
                             selected = true,
                             onClick = { onSelectWalletFilter(null) },
-                            label = { Text("Menampilkan $activeWalletName") },
+                            label = { Text(activeWalletName) },
                             trailingIcon = {
                                 Icon(AppIcons.Close, contentDescription = "Hapus filter", modifier = Modifier.size(14.dp))
                             },
@@ -189,42 +198,51 @@ fun CashflowScreen(
                             .fillMaxWidth()
                             .padding(vertical = 14.dp)
                     ) {
-                        MetricColumn("Pemasukan", cashflow.monthlyIncome, ext.income, blurred, Modifier.weight(1f))
+                        MetricColumn("Masuk", cashflow.monthlyIncome, ext.income, blurred, AppIcons.ArrowDownLeft, Modifier.weight(1f))
                         Box(modifier = Modifier.width(1.dp).height(42.dp).align(Alignment.CenterVertically).background(ext.border))
-                        MetricColumn("Pengeluaran", cashflow.monthlyExpense, ext.expense, blurred, Modifier.weight(1f))
+                        MetricColumn("Keluar", cashflow.monthlyExpense, ext.expense, blurred, AppIcons.ArrowUpRight, Modifier.weight(1f))
                         Box(modifier = Modifier.width(1.dp).height(42.dp).align(Alignment.CenterVertically).background(ext.border))
                         MetricColumn(
                             "Selisih",
                             cashflow.monthlyNet,
                             if (cashflow.monthlyNet >= 0) MaterialTheme.colorScheme.onSurface else ext.expense,
                             blurred,
+                            null,
                             Modifier.weight(1f)
                         )
                     }
 
                     if (cashflow.debtInflow > 0L || cashflow.debtOutflow > 0L) {
                         HorizontalDivider(color = ext.border)
-                        Text(
-                            text = if (blurred) {
-                                "Mutasi hutang dipisah dari grafik pengeluaran."
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.Transfer,
+                                contentDescription = "Mutasi hutang",
+                                tint = ext.info,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            if (blurred) {
+                                StatusPill("Mutasi hutang", ext.infoSoft, ext.info)
                             } else {
-                                "Mutasi hutang terpisah: masuk ${Formatters.rupiahCompact(cashflow.debtInflow)}, keluar ${Formatters.rupiahCompact(cashflow.debtOutflow)}"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ext.mutedText,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                        )
+                                if (cashflow.debtInflow > 0L) {
+                                    StatusPill("+${Formatters.rupiahCompact(cashflow.debtInflow)}", ext.incomeSoft, ext.income)
+                                }
+                                if (cashflow.debtOutflow > 0L) {
+                                    StatusPill("-${Formatters.rupiahCompact(cashflow.debtOutflow)}", ext.expenseSoft, ext.expense)
+                                }
+                            }
+                        }
                     }
 
                     HorizontalDivider(color = ext.border)
 
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            text = "Pengeluaran per kategori",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(Modifier.height(12.dp))
+                    Box(modifier = Modifier.padding(16.dp)) {
                         CategoryDonutChart(
                             categories = cashflow.expenseByCategory,
                             totalExpense = cashflow.monthlyExpense,
@@ -292,10 +310,7 @@ fun CashflowScreen(
 
         if (cashflow.transactions.isEmpty()) {
             item {
-                EmptyMascotState(
-                    title = "Belum ada transaksi bulan ini",
-                    subtitle = "Catat pemasukan atau pengeluaran supaya saldo dompet selalu sesuai."
-                )
+                EmptyMascotState(title = "Belum ada transaksi")
             }
         } else {
             item {
@@ -327,17 +342,31 @@ private fun MetricColumn(
     amount: Long,
     valueColor: Color,
     blurred: Boolean,
+    icon: androidx.compose.ui.graphics.vector.ImageVector?,
     modifier: Modifier = Modifier
 ) {
     Column(
         modifier = modifier.padding(horizontal = 12.dp),
         horizontalAlignment = Alignment.Start
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = BukasThemeDefaults.colors.mutedText
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = valueColor,
+                    modifier = Modifier.size(12.dp)
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = BukasThemeDefaults.colors.mutedText
+            )
+        }
         Spacer(Modifier.height(4.dp))
         RupiahText(
             amount = amount,
@@ -388,9 +417,9 @@ private fun TransactionListRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 val meta = if (tx.txType == TransactionType.TRANSFER && tx.toWalletName != null) {
-                    "${tx.walletName} ke ${tx.toWalletName}"
+                    "→ ${tx.toWalletName}"
                 } else {
-                    "${tx.category}, ${tx.walletName}"
+                    tx.category
                 }
                 Text(
                     text = meta,
@@ -414,7 +443,7 @@ private fun TransactionListRow(
                 color = accent
             )
             Text(
-                text = Formatters.dateId(tx.occurredEpochDay),
+                text = Formatters.dateShortId(tx.occurredEpochDay),
                 style = MaterialTheme.typography.labelSmall,
                 color = ext.mutedText
             )

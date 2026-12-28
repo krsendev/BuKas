@@ -104,12 +104,9 @@ fun SettingsScreen(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Pengingat harian", style = MaterialTheme.typography.bodyLarge)
-                            Text("Notifikasi H-1, hari jatuh tempo, dan hari gajian", style = MaterialTheme.typography.bodySmall, color = ext.mutedText)
-                        }
+                        Text("Pengingat harian", style = MaterialTheme.typography.bodyLarge)
                         Switch(
                             checked = settings.reminderEnabled,
                             onCheckedChange = { enabled -> onUpdateSettings { it.copy(reminderEnabled = enabled) } }
@@ -121,15 +118,21 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)
                     ) {
-                        Text("Tanggal gajian: tgl ${settings.paydayOfMonth}", style = MaterialTheme.typography.bodyMedium)
-                        Row {
+                        Text("Tanggal gajian", style = MaterialTheme.typography.bodyMedium)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(
                                 onClick = { onUpdateSettings { it.copy(paydayOfMonth = (it.paydayOfMonth - 1).coerceAtLeast(1)) } },
-                                modifier = Modifier.size(44.dp)
+                                modifier = Modifier.size(40.dp)
                             ) { Text("−", style = MaterialTheme.typography.titleLarge) }
+                            Text(
+                                "${settings.paydayOfMonth}",
+                                style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum", fontWeight = FontWeight.Bold),
+                                modifier = Modifier.widthIn(min = 48.dp),
+                                textAlign = TextAlign.Center
+                            )
                             IconButton(
                                 onClick = { onUpdateSettings { it.copy(paydayOfMonth = (it.paydayOfMonth + 1).coerceAtMost(31)) } },
-                                modifier = Modifier.size(44.dp)
+                                modifier = Modifier.size(40.dp)
                             ) { Text("+", style = MaterialTheme.typography.titleLarge) }
                         }
                     }
@@ -139,18 +142,21 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)
                     ) {
-                        Text(
-                            "Jam pengingat: %02d:%02d".format(settings.reminderHour, settings.reminderMinute),
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        Row {
+                        Text("Jam pengingat", style = MaterialTheme.typography.bodyMedium)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(
                                 onClick = { onUpdateSettings { it.copy(reminderHour = (it.reminderHour - 1 + 24) % 24) } },
-                                modifier = Modifier.size(44.dp)
+                                modifier = Modifier.size(40.dp)
                             ) { Text("−", style = MaterialTheme.typography.titleLarge) }
+                            Text(
+                                "%02d:%02d".format(settings.reminderHour, settings.reminderMinute),
+                                style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum", fontWeight = FontWeight.Bold),
+                                modifier = Modifier.widthIn(min = 48.dp),
+                                textAlign = TextAlign.Center
+                            )
                             IconButton(
                                 onClick = { onUpdateSettings { it.copy(reminderHour = (it.reminderHour + 1) % 24) } },
-                                modifier = Modifier.size(44.dp)
+                                modifier = Modifier.size(40.dp)
                             ) { Text("+", style = MaterialTheme.typography.titleLarge) }
                         }
                     }
@@ -185,7 +191,7 @@ fun SettingsScreen(
                 GroupedSurface {
                     if (settings.paymentAccounts.isEmpty()) {
                         Text(
-                            "Tambahkan rekening bank atau e-wallet agar otomatis muncul di pesan WA dan kartu PNG.",
+                            "Belum ada rekening",
                             style = MaterialTheme.typography.bodySmall,
                             color = ext.mutedText,
                             modifier = Modifier.padding(14.dp)
@@ -237,10 +243,7 @@ fun SettingsScreen(
                                         .clip(RoundedCornerShape(10.dp))
                                         .border(1.dp, ext.border, RoundedCornerShape(10.dp))
                                 )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("QRIS aktif", style = MaterialTheme.typography.titleSmall)
-                                    Text("Ditampilkan di kartu tagihan PNG", style = MaterialTheme.typography.bodySmall, color = ext.mutedText)
-                                }
+                                Text("QRIS aktif", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                                 TextButton(onClick = { onUpdateSettings { it.copy(qrisImagePath = null) } }) {
                                     Text("Hapus", color = ext.expense)
                                 }
@@ -281,9 +284,15 @@ fun SettingsScreen(
                         ) {
                             BrandIconBadge(brand = brand, size = 34.dp)
                             Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
                                 Text(w.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                                Text(w.walletType.label, style = MaterialTheme.typography.bodySmall, color = ext.mutedText)
+                                if (w.isDefault) {
+                                    StatusPill("Utama", ext.incomeSoft, ext.income)
+                                }
                             }
                             if (wallets.size > 1) {
                                 IconButton(
@@ -319,7 +328,7 @@ fun SettingsScreen(
                                 )
                             }
                         }
-                        Text("Batas peringatan akumulasi hutang kecil", style = MaterialTheme.typography.labelMedium, color = ext.mutedText)
+                        Text("Batas akumulasi", style = MaterialTheme.typography.labelMedium, color = ext.mutedText)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf(50_000L to "50rb", 100_000L to "100rb", 250_000L to "250rb", 500_000L to "500rb").forEach { (amt, label) ->
                                 FilterChip(
@@ -371,7 +380,7 @@ fun SettingsScreen(
         // Calm, human-language privacy footer (no developer jargon banner)
         item {
             Text(
-                text = "Semua catatan tersimpan lokal di perangkatmu tanpa koneksi internet.",
+                text = "Tersimpan lokal tanpa internet.",
                 style = MaterialTheme.typography.bodySmall,
                 color = ext.mutedText,
                 textAlign = TextAlign.Center,

@@ -3,6 +3,7 @@ package com.bukas.app
 import com.bukas.app.core.Formatters
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.time.LocalDate
 
 class FormattersTest {
     @Test
@@ -21,5 +22,14 @@ class FormattersTest {
         assertEquals("Telat 3 hari", Formatters.dueLabel(97L, todayEpochDay = 100L))
         assertEquals("BS", Formatters.initials("Bu Siti"))
         assertEquals("RA", Formatters.initials("Raka"))
+    }
+
+    @Test
+    fun shortDateFormatting() {
+        val sameYearDay = LocalDate.of(2026, 12, 28).toEpochDay()
+        val nextYearDay = LocalDate.of(2027, 1, 25).toEpochDay()
+        assertEquals("28 Des", Formatters.dayMonthId(sameYearDay))
+        assertEquals("28 Des", Formatters.dateShortId(sameYearDay, todayYear = 2026))
+        assertEquals("25 Jan 2027", Formatters.dateShortId(nextYearDay, todayYear = 2026))
     }
 }

@@ -98,23 +98,40 @@ fun AntiSungkanSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                BukasMascotAvatar(size = 38.dp)
+                BukasMascotAvatar(size = 34.dp)
                 Spacer(Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Pesan WA anti-sungkan", style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        "Untuk $contactName, ${Formatters.rupiah(netAmount)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ext.mutedText
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(contactName, style = MaterialTheme.typography.titleLarge)
+                    StatusPill(
+                        text = Formatters.rupiahCompact(netAmount),
+                        containerColor = if (direction == DebtDirection.OWED_TO_ME) ext.incomeSoft else ext.expenseSoft,
+                        contentColor = if (direction == DebtDirection.OWED_TO_ME) ext.income else ext.expense
                     )
                 }
-                IconButton(onClick = { variationIndex = (variationIndex + 1) % 3 }, modifier = Modifier.size(44.dp)) {
+                StatusPill(
+                    text = "${variationIndex + 1}/3",
+                    containerColor = ext.softBg,
+                    contentColor = ext.mutedText
+                )
+                IconButton(onClick = { variationIndex = (variationIndex + 1) % 3 }, modifier = Modifier.size(40.dp)) {
                     Icon(AppIcons.Shuffle, contentDescription = "Acak variasi", tint = MaterialTheme.colorScheme.primary)
                 }
             }
 
+            val toneScroll = rememberScrollState()
+            var autoScrolledTone by remember { mutableStateOf(false) }
+            LaunchedEffect(toneScroll.maxValue) {
+                if (!autoScrolledTone && tone == WaTone.KONFIRMASI_BAYAR && toneScroll.maxValue > 0) {
+                    toneScroll.scrollTo(toneScroll.maxValue)
+                    autoScrolledTone = true
+                }
+            }
             Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                modifier = Modifier.horizontalScroll(toneScroll),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 WaTone.entries.forEach { t ->
@@ -149,7 +166,7 @@ fun AntiSungkanSheet(
             OutlinedTextField(
                 value = messageText,
                 onValueChange = { messageText = it },
-                label = { Text("Edit pesan (variasi ${variationIndex + 1}/3)") },
+                label = { Text("Pesan WA") },
                 minLines = 4,
                 maxLines = 7,
                 shape = RoundedCornerShape(10.dp),
@@ -157,7 +174,6 @@ fun AntiSungkanSheet(
             )
 
             cardBitmap?.let { bmp ->
-                Text("Preview kartu PNG", style = MaterialTheme.typography.labelMedium, color = ext.mutedText)
                 Image(
                     bitmap = bmp.asImageBitmap(),
                     contentDescription = "Preview Kartu BuKas",
@@ -215,7 +231,7 @@ fun AntiSungkanSheet(
             ) {
                 Icon(AppIcons.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Bagikan kartu PNG + pesan")
+                Text("Bagikan kartu + pesan")
             }
         }
     }

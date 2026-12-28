@@ -4,6 +4,7 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -13,6 +14,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -148,34 +150,80 @@ fun MutualOffsetConfirmDialog(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(20.dp),
         containerColor = ext.cardBg,
-        title = { Text("Saling potong dengan ${candidate.contactName}") },
+        title = { Text("Saling potong") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    "Saldo dua arah dipotong langsung tanpa menambah atau mengurangi saldo dompet.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = ext.mutedText
-                )
-                Text("Hutangku: ${Formatters.rupiah(candidate.totalIOwe)}", style = MaterialTheme.typography.bodyMedium)
-                Text("Piutang: ${Formatters.rupiah(candidate.totalOwedToMe)}", style = MaterialTheme.typography.bodyMedium)
-                HorizontalDivider(color = ext.border)
-                Text(
-                    "Dipotong: ${Formatters.rupiah(candidate.offsetAmount)}",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = ext.warning,
-                    fontWeight = FontWeight.Bold
-                )
-                val afterText = when (candidate.netAfterDirection) {
-                    "SETTLED" -> "Sisa setelah potong: impas (Rp0)"
-                    "OWED_TO_ME" -> "Sisa: ${candidate.contactName} hutang ${Formatters.rupiah(candidate.netAfterAmount)}"
-                    else -> "Sisa: kamu hutang ${Formatters.rupiah(candidate.netAfterAmount)}"
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(ext.softBg)
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Icon(AppIcons.ArrowUpRight, contentDescription = "Hutang", tint = ext.expense, modifier = Modifier.size(14.dp))
+                        RupiahText(
+                            amount = candidate.totalIOwe,
+                            blurred = false,
+                            compact = true,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = ext.expense
+                        )
+                    }
+                    Icon(AppIcons.Transfer, contentDescription = null, tint = ext.warning, modifier = Modifier.size(18.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Icon(AppIcons.ArrowDownLeft, contentDescription = "Piutang", tint = ext.income, modifier = Modifier.size(14.dp))
+                        RupiahText(
+                            amount = candidate.totalOwedToMe,
+                            blurred = false,
+                            compact = true,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = ext.income
+                        )
+                    }
                 }
-                Text(afterText, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                HorizontalDivider(color = ext.border)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Dipotong", style = MaterialTheme.typography.bodySmall, color = ext.mutedText)
+                    RupiahText(
+                        amount = candidate.offsetAmount,
+                        blurred = false,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = ext.warning
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Sisa", style = MaterialTheme.typography.bodySmall, color = ext.mutedText)
+                    when (candidate.netAfterDirection) {
+                        "SETTLED" -> StatusPill("Impas", ext.incomeSoft, ext.income)
+                        "OWED_TO_ME" -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(AppIcons.ArrowDownLeft, contentDescription = "Piutang", tint = ext.income, modifier = Modifier.size(13.dp))
+                            RupiahText(candidate.netAfterAmount, false, MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), ext.income)
+                        }
+                        else -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(AppIcons.ArrowUpRight, contentDescription = "Hutang", tint = ext.expense, modifier = Modifier.size(13.dp))
+                            RupiahText(candidate.netAfterAmount, false, MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), ext.expense)
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
             Button(onClick = onConfirm, shape = RoundedCornerShape(10.dp)) {
-                Text("Potong sekarang")
+                Text("Potong")
             }
         },
         dismissButton = {
@@ -230,11 +278,6 @@ fun AddEditWalletDialog(
                 }
 
                 if (type != WalletType.CASH) {
-                    Text(
-                        text = if (type == WalletType.BANK) "Pilih bank" else "Pilih e-wallet",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = ext.mutedText
-                    )
                     BrandPickerSection(
                         brands = availableBrands,
                         selectedBrandId = selectedBrand.id,
@@ -392,7 +435,6 @@ fun AddPaymentAccountDialog(
         title = { Text("Tambah rekening atau e-wallet") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Pilih bank atau e-wallet", style = MaterialTheme.typography.labelMedium, color = ext.mutedText)
                 BrandPickerSection(
                     brands = IndonesianBrands.allTransferBrands,
                     selectedBrandId = selectedBrand.id,

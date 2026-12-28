@@ -114,16 +114,23 @@ fun DashboardScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "Uang aman dipakai",
+                            text = "Uang aman",
                             style = MaterialTheme.typography.bodyMedium,
                             color = Color.White.copy(alpha = 0.84f)
                         )
                         if (dashboard.nextPaydayEpochDay > 0L) {
-                            Text(
-                                text = "Gajian ${Formatters.dateId(dashboard.nextPaydayEpochDay)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.86f)
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(Color.White.copy(alpha = 0.14f))
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = "Gajian ${Formatters.dayMonthId(dashboard.nextPaydayEpochDay)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White.copy(alpha = 0.92f)
+                                )
+                            }
                         }
                     }
                     Spacer(Modifier.height(6.dp))
@@ -133,25 +140,79 @@ fun DashboardScreen(
                         style = MaterialTheme.typography.displaySmall,
                         color = Color.White
                     )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = if (blurred) {
-                            "Saldo dompet dikurangi hutang aktif"
-                        } else {
-                            "Saldo ${Formatters.rupiah(dashboard.totalLiquidCash)} dikurangi hutang ${Formatters.rupiah(dashboard.totalActiveIOwe)}"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.76f)
-                    )
-
-                    Spacer(Modifier.height(16.dp))
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.16f))
                     Spacer(Modifier.height(14.dp))
+
+                    // Visual liquidity proportion bar: white = safe cash, amber = active debt share
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.White.copy(alpha = 0.18f))
+                    ) {
+                        if (!blurred) {
+                            val totalCash = dashboard.totalLiquidCash
+                            val activeDebt = dashboard.totalActiveIOwe
+                            when {
+                                totalCash > 0L -> {
+                                    val debtRatio = (activeDebt.toFloat() / totalCash.toFloat()).coerceIn(0f, 1f)
+                                    val safeRatio = (1f - debtRatio).coerceIn(0f, 1f)
+                                    if (safeRatio > 0f) {
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(safeRatio)
+                                                .fillMaxHeight()
+                                                .background(Color.White.copy(alpha = 0.92f))
+                                        )
+                                    }
+                                    if (safeRatio > 0f && debtRatio > 0f) {
+                                        Spacer(Modifier.width(2.dp))
+                                    }
+                                    if (debtRatio > 0f) {
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(debtRatio)
+                                                .fillMaxHeight()
+                                                .background(Color(0xFFFDE68A))
+                                        )
+                                    }
+                                }
+                                activeDebt > 0L -> {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(Color(0xFFFDE68A))
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(14.dp))
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.16f))
+                    Spacer(Modifier.height(12.dp))
 
                     Row(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Hutangku", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.76f))
-                            Spacer(Modifier.height(2.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFFFDE68A))
+                                )
+                                Icon(
+                                    imageVector = AppIcons.ArrowUpRight,
+                                    contentDescription = null,
+                                    tint = Color(0xFFFDE68A),
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text("Hutang", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.78f))
+                            }
+                            Spacer(Modifier.height(3.dp))
                             RupiahText(
                                 amount = dashboard.totalActiveIOwe,
                                 blurred = blurred,
@@ -162,8 +223,19 @@ fun DashboardScreen(
                         Box(modifier = Modifier.width(1.dp).height(34.dp).align(Alignment.CenterVertically).background(Color.White.copy(alpha = 0.16f)))
                         Spacer(Modifier.width(16.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Piutang masuk", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.76f))
-                            Spacer(Modifier.height(2.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = AppIcons.ArrowDownLeft,
+                                    contentDescription = null,
+                                    tint = Color(0xFFA7F3D0),
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text("Piutang", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.78f))
+                            }
+                            Spacer(Modifier.height(3.dp))
                             RupiahText(
                                 amount = dashboard.totalActiveOwedToMe,
                                 blurred = blurred,
@@ -171,16 +243,6 @@ fun DashboardScreen(
                                 color = Color.White
                             )
                         }
-                    }
-
-                    if (dashboard.dueBeforePaydayIOwe > 0L) {
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            text = if (blurred) "Ada hutang jatuh tempo sebelum gajian"
-                            else "Sisihkan ${Formatters.rupiah(dashboard.dueBeforePaydayIOwe)} sebelum gajian",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFFFDE68A)
-                        )
                     }
                 }
             }
@@ -198,28 +260,23 @@ fun DashboardScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                        .height(48.dp)
+                        .padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         imageVector = AppIcons.Edit,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                     Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Catat cepat satu kalimat",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "Contoh: kopi 28rb gopay atau ditalangin Raka 45rb",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ext.mutedText
-                        )
-                    }
+                    Text(
+                        text = "Catat cepat...",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ext.mutedText,
+                        modifier = Modifier.weight(1f)
+                    )
                     Icon(
                         imageVector = AppIcons.Mic,
                         contentDescription = "Input suara",
@@ -230,50 +287,84 @@ fun DashboardScreen(
             }
         }
 
-        // Monthly cashflow shortcut strip
+        // Monthly cashflow shortcut strip with visual ratio bar
         item {
             GroupedSurface {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onOpenCashflow)
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Masuk bulan ini", style = MaterialTheme.typography.labelSmall, color = ext.mutedText)
-                        Spacer(Modifier.height(2.dp))
-                        RupiahText(
-                            amount = dashboard.monthlyIncome,
-                            blurred = blurred,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = ext.income
-                        )
+                Column(modifier = Modifier.clickable(onClick = onOpenCashflow)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(AppIcons.ArrowDownLeft, contentDescription = null, tint = ext.income, modifier = Modifier.size(13.dp))
+                                Text("Masuk", style = MaterialTheme.typography.labelSmall, color = ext.mutedText)
+                            }
+                            Spacer(Modifier.height(2.dp))
+                            RupiahText(
+                                amount = dashboard.monthlyIncome,
+                                blurred = blurred,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = ext.income
+                            )
+                        }
+                        Box(modifier = Modifier.width(1.dp).height(28.dp).background(ext.border))
+                        Spacer(Modifier.width(16.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(AppIcons.ArrowUpRight, contentDescription = null, tint = ext.expense, modifier = Modifier.size(13.dp))
+                                Text("Keluar", style = MaterialTheme.typography.labelSmall, color = ext.mutedText)
+                            }
+                            Spacer(Modifier.height(2.dp))
+                            RupiahText(
+                                amount = dashboard.monthlyExpense,
+                                blurred = blurred,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Icon(AppIcons.ChevronRight, contentDescription = null, tint = ext.mutedText, modifier = Modifier.size(18.dp))
                     }
-                    Box(modifier = Modifier.width(1.dp).height(30.dp).background(ext.border))
-                    Spacer(Modifier.width(16.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Keluar bulan ini", style = MaterialTheme.typography.labelSmall, color = ext.mutedText)
-                        Spacer(Modifier.height(2.dp))
-                        RupiahText(
-                            amount = dashboard.monthlyExpense,
-                            blurred = blurred,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+
+                    val totalFlow = (dashboard.monthlyIncome + dashboard.monthlyExpense).coerceAtLeast(0L)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .background(ext.softBg)
+                    ) {
+                        if (!blurred && totalFlow > 0L) {
+                            val inRatio = dashboard.monthlyIncome.toFloat() / totalFlow.toFloat()
+                            val outRatio = dashboard.monthlyExpense.toFloat() / totalFlow.toFloat()
+                            if (inRatio > 0f) {
+                                Box(Modifier.weight(inRatio).fillMaxHeight().background(ext.income))
+                            }
+                            if (outRatio > 0f) {
+                                Box(Modifier.weight(outRatio).fillMaxHeight().background(ext.expense.copy(alpha = 0.8f)))
+                            }
+                        }
                     }
-                    Icon(AppIcons.ChevronRight, contentDescription = null, tint = ext.mutedText, modifier = Modifier.size(18.dp))
                 }
             }
         }
 
-        // Smart Nudges (clean white row with slim amber indicator — no pastel banner slop)
+        // Compact visual Smart Nudges (zero multi-line prose)
         if (dashboard.nudges.isNotEmpty()) {
             item {
                 GroupedSurface {
                     dashboard.nudges.take(2).forEachIndexed { idx, nudge ->
                         val isOffset = nudge.kind == "MUTUAL_OFFSET"
                         val accent = if (isOffset) ext.warning else ext.info
+                        val accentSoft = if (isOffset) ext.warningSoft else ext.infoSoft
+                        val contact = nudge.contactId?.let { id -> dashboard.contacts.firstOrNull { it.id == id } }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -283,24 +374,55 @@ fun DashboardScreen(
                                         nudge.contactId != null -> onOpenDebtContact(nudge.contactId)
                                     }
                                 }
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                .padding(horizontal = 14.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
                                 modifier = Modifier
                                     .width(4.dp)
-                                    .height(34.dp)
+                                    .height(28.dp)
                                     .clip(RoundedCornerShape(50))
                                     .background(accent)
                             )
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(nudge.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                                Text(
-                                    if (blurred) "Ketuk untuk melihat rincian" else nudge.subtitle,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = ext.mutedText
-                                )
+                            Spacer(Modifier.width(10.dp))
+                            if (contact != null) {
+                                ContactAvatar(name = contact.name, colorHex = contact.avatarColorHex, size = 30.dp)
+                                Spacer(Modifier.width(10.dp))
+                            }
+                            Text(
+                                text = contact?.name ?: nudge.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (nudge.amount > 0L) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(accentSoft)
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    if (isOffset) {
+                                        Icon(
+                                            imageVector = AppIcons.Transfer,
+                                            contentDescription = null,
+                                            tint = accent,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = if (blurred) "Rp •••" else Formatters.rupiahCompact(nudge.amount),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        color = accent
+                                    )
+                                }
+                                Spacer(Modifier.width(10.dp))
                             }
                             Text(
                                 text = if (isOffset) "Potong" else "Lihat",
@@ -320,7 +442,6 @@ fun DashboardScreen(
             item {
                 EmptyMascotState(
                     title = "Belum ada catatan",
-                    subtitle = "Mulai ketik satu kalimat di atas, atau muat data contoh untuk mencoba semua fitur.",
                     action = {
                         Button(onClick = onLoadSampleData, shape = RoundedCornerShape(14.dp)) {
                             Text("Muat data contoh", fontWeight = FontWeight.Bold)
@@ -336,7 +457,7 @@ fun DashboardScreen(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        listOf("ALL" to "Semua", "I_OWE" to "Hutangku", "OWED_TO_ME" to "Piutang").forEach { (key, label) ->
+                        listOf("ALL" to "Semua", "I_OWE" to "Hutang", "OWED_TO_ME" to "Piutang").forEach { (key, label) ->
                             FilterChip(
                                 selected = filter == key,
                                 onClick = { filter = key },
@@ -366,7 +487,7 @@ fun DashboardScreen(
             if (dueSoon.isNotEmpty()) {
                 item {
                     DebtGroupSection(
-                        heading = "Segera jatuh tempo (${dueSoon.size})",
+                        heading = "Segera (${dueSoon.size})",
                         headingColor = ext.warning,
                         debts = dueSoon,
                         blurred = blurred,
@@ -381,7 +502,7 @@ fun DashboardScreen(
             if (active.isNotEmpty()) {
                 item {
                     DebtGroupSection(
-                        heading = "Aktif lainnya (${active.size})",
+                        heading = "Aktif (${active.size})",
                         headingColor = ext.mutedText,
                         debts = active,
                         blurred = blurred,
@@ -397,7 +518,7 @@ fun DashboardScreen(
                 item {
                     GroupedSurface {
                         Text(
-                            text = "Tidak ada hutang atau piutang aktif untuk filter ini.",
+                            text = "Kosong untuk filter ini",
                             style = MaterialTheme.typography.bodyMedium,
                             color = ext.mutedText,
                             modifier = Modifier.padding(16.dp)

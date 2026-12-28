@@ -260,7 +260,20 @@ fun BrandedWalletCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    BrandLogoPill(brand = brand, height = 28.dp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        BrandLogoPill(brand = brand, height = 28.dp)
+                        if (wallet.isDefault) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(ink.copy(alpha = 0.9f))
+                            )
+                        }
+                    }
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (selected) {
@@ -297,14 +310,16 @@ fun BrandedWalletCard(
                 }
 
                 Column(modifier = Modifier.padding(end = 8.dp)) {
-                    Text(
-                        text = wallet.name,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = subInk,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.height(2.dp))
+                    if (!wallet.name.equals(brand.displayName, ignoreCase = true)) {
+                        Text(
+                            text = wallet.name,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = subInk,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.height(2.dp))
+                    }
                     RupiahText(
                         amount = wallet.currentBalance,
                         blurred = blurred,

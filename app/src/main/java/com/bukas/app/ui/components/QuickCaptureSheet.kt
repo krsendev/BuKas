@@ -135,16 +135,9 @@ fun QuickCaptureSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                BukasMascotAvatar(size = 36.dp)
+                BukasMascotAvatar(size = 34.dp)
                 Spacer(Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Catat cepat", style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        "Tulis satu kalimat santai atau isi kolom di bawah",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ext.mutedText
-                    )
-                }
+                Text("Catat cepat", style = MaterialTheme.typography.titleLarge)
             }
 
             OutlinedTextField(
@@ -153,7 +146,7 @@ fun QuickCaptureSheet(
                     userEditedManually = false
                     rawInput = it
                 },
-                placeholder = { Text("Contoh: ditalangin Raka 45rb sate bayar gajian") },
+                placeholder = { Text("ditalangin Raka 45rb") },
                 singleLine = true,
                 trailingIcon = {
                     IconButton(onClick = {
@@ -355,7 +348,7 @@ fun QuickCaptureSheet(
                     OutlinedTextField(
                         value = splitSelfText,
                         onValueChange = { splitSelfText = it.filter { ch -> ch.isDigit() } },
-                        label = { Text("Porsi sendiri opsional (Rp)") },
+                        label = { Text("Porsi sendiri (Rp)") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         shape = RoundedCornerShape(10.dp),
@@ -368,15 +361,11 @@ fun QuickCaptureSheet(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Sesuaikan saldo dompet", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                        Text(
-                            if (intent == QuickIntent.OWED_TO_ME) "Kurangi dompet tanpa masuk grafik pengeluaran"
-                            else "Nyalakan bila uang tunai atau transfer masuk dompet",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ext.mutedText
-                        )
-                    }
+                    Text(
+                        text = if (intent == QuickIntent.OWED_TO_ME) "Potong saldo dompet" else "Masuk saldo dompet",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium
+                    )
                     Switch(checked = affectWallet, onCheckedChange = { affectWallet = it })
                 }
             }
@@ -403,7 +392,7 @@ fun QuickCaptureSheet(
             OutlinedTextField(
                 value = noteText,
                 onValueChange = { noteText = it },
-                label = { Text("Catatan tambahan (opsional)") },
+                label = { Text("Catatan (opsional)") },
                 singleLine = true,
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -455,7 +444,7 @@ fun QuickCaptureSheet(
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.weight(1f).height(48.dp)
                 ) {
-                    Text("Simpan catatan", fontWeight = FontWeight.Bold)
+                    Text("Simpan", fontWeight = FontWeight.Bold)
                 }
             }
         }
