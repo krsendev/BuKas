@@ -39,19 +39,21 @@ fun PartialPaymentDialog(
     val photoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
             receiptPath = Formatters.copyUriToInternalStorage(context, uri, "receipts", "bayar")
-            Toast.makeText(context, "Bukti transfer terlampir!", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Bukti transfer terlampir", Toast.LENGTH_SHORT).show()
         }
     }
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(20.dp),
+        containerColor = ext.cardBg,
         title = {
-            Text(if (debt.direction == DebtDirection.I_OWE) "Bayar / Cicil Hutang" else "Catat Pelunasan Piutang")
+            Text(if (debt.direction == DebtDirection.I_OWE) "Bayar atau cicil hutang" else "Catat pelunasan piutang")
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "${debt.contactName} • Sisa ${Formatters.rupiah(debt.remainingAmount)}",
+                    "${debt.contactName}, sisa ${Formatters.rupiah(debt.remainingAmount)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = ext.mutedText
                 )
@@ -64,7 +66,8 @@ fun PartialPaymentDialog(
                         FilterChip(
                             selected = amountText == valAmt.toString(),
                             onClick = { amountText = valAmt.toString() },
-                            label = { Text(label) }
+                            label = { Text(label) },
+                            shape = RoundedCornerShape(50)
                         )
                     }
                 }
@@ -74,7 +77,7 @@ fun PartialPaymentDialog(
                     label = { Text("Nominal dibayar (Rp)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(
@@ -91,10 +94,13 @@ fun PartialPaymentDialog(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         wallets.forEach { w ->
+                            val brand = IndonesianBrands.resolve(w.name, w.walletType)
                             FilterChip(
                                 selected = walletId == w.id,
                                 onClick = { walletId = w.id },
-                                label = { Text(w.name) }
+                                leadingIcon = { BrandIconBadge(brand = brand, size = 20.dp) },
+                                label = { Text(w.name) },
+                                shape = RoundedCornerShape(50)
                             )
                         }
                     }
@@ -104,21 +110,24 @@ fun PartialPaymentDialog(
                     onValueChange = { noteText = it },
                     label = { Text("Catatan (opsional)") },
                     singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
                 TextButton(onClick = { photoLauncher.launch("image/*") }) {
                     Icon(AppIcons.Camera, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(if (receiptPath != null) "Bukti terlampir ✓" else "Lampirkan bukti transfer")
+                    Text(if (receiptPath != null) "Bukti terlampir" else "Lampirkan bukti transfer")
                 }
             }
         },
         confirmButton = {
-            Button(onClick = {
-                val amt = amountText.toLongOrNull() ?: 0L
-                if (amt > 0L) onConfirm(amt, noteText, affectWallet, walletId, receiptPath)
-            }) {
+            Button(
+                onClick = {
+                    val amt = amountText.toLongOrNull() ?: 0L
+                    if (amt > 0L) onConfirm(amt, noteText, affectWallet, walletId, receiptPath)
+                },
+                shape = RoundedCornerShape(10.dp)
+            ) {
                 Text("Simpan", fontWeight = FontWeight.Bold)
             }
         },
@@ -137,11 +146,13 @@ fun MutualOffsetConfirmDialog(
     val ext = BukasThemeDefaults.colors
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Saling Potong dengan ${candidate.contactName}") },
+        shape = RoundedCornerShape(20.dp),
+        containerColor = ext.cardBg,
+        title = { Text("Saling potong dengan ${candidate.contactName}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "BuKas akan memotong saldo dua arah secara atomik tanpa mengurangi/menambah saldo dompet.",
+                    "Saldo dua arah dipotong langsung tanpa menambah atau mengurangi saldo dompet.",
                     style = MaterialTheme.typography.bodySmall,
                     color = ext.mutedText
                 )
@@ -155,16 +166,16 @@ fun MutualOffsetConfirmDialog(
                     fontWeight = FontWeight.Bold
                 )
                 val afterText = when (candidate.netAfterDirection) {
-                    "SETTLED" -> "Sisa setelah potong: Impas (Rp0)!"
+                    "SETTLED" -> "Sisa setelah potong: impas (Rp0)"
                     "OWED_TO_ME" -> "Sisa: ${candidate.contactName} hutang ${Formatters.rupiah(candidate.netAfterAmount)}"
-                    else -> "Sisa: Kamu hutang ${Formatters.rupiah(candidate.netAfterAmount)}"
+                    else -> "Sisa: kamu hutang ${Formatters.rupiah(candidate.netAfterAmount)}"
                 }
                 Text(afterText, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
             }
         },
         confirmButton = {
-            Button(onClick = onConfirm) {
-                Text("Eksekusi Saling Potong")
+            Button(onClick = onConfirm, shape = RoundedCornerShape(10.dp)) {
+                Text("Potong sekarang")
             }
         },
         dismissButton = {
@@ -179,44 +190,77 @@ fun AddEditWalletDialog(
     onDismiss: () -> Unit,
     onSave: (name: String, type: WalletType, colorHex: String, initialBalance: Long, isDefault: Boolean) -> Unit
 ) {
-    var name by remember { mutableStateOf(existing?.name ?: "") }
+    val ext = BukasThemeDefaults.colors
     var type by remember { mutableStateOf(existing?.walletType ?: WalletType.BANK) }
+    var selectedBrand by remember {
+        mutableStateOf(
+            existing?.let { IndonesianBrands.resolve(it.name, it.walletType) }
+                ?: IndonesianBrands.banks.first()
+        )
+    }
+    var name by remember { mutableStateOf(existing?.name ?: "") }
     var balanceText by remember { mutableStateOf((existing?.initialBalance ?: 0L).toString()) }
     var isDefault by remember { mutableStateOf(existing?.isDefault ?: false) }
 
-    val colorHex = when (type) {
-        WalletType.CASH -> "#0F6B54"
-        WalletType.BANK -> "#2F5D8C"
-        WalletType.EWALLET -> "#C98212"
-    }
+    val availableBrands = IndonesianBrands.forWalletType(type)
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (existing == null) "Tambah Dompet Baru" else "Edit Dompet") },
+        shape = RoundedCornerShape(20.dp),
+        containerColor = ext.cardBg,
+        title = { Text(if (existing == null) "Tambah dompet baru" else "Edit dompet") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Nama dompet (cth: SeaBank, DANA)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    WalletType.entries.forEach { t ->
+                    listOf(WalletType.BANK, WalletType.EWALLET, WalletType.CASH).forEach { t ->
                         FilterChip(
                             selected = type == t,
-                            onClick = { type = t },
-                            label = { Text(t.label) }
+                            onClick = {
+                                type = t
+                                val first = IndonesianBrands.forWalletType(t).first()
+                                selectedBrand = first
+                                if (existing == null && (name.isBlank() || IndonesianBrands.allTransferBrands.any { it.displayName == name } || name == "Tunai")) {
+                                    name = first.displayName
+                                }
+                            },
+                            label = { Text(t.label) },
+                            shape = RoundedCornerShape(50)
                         )
                     }
                 }
+
+                if (type != WalletType.CASH) {
+                    Text(
+                        text = if (type == WalletType.BANK) "Pilih bank" else "Pilih e-wallet",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ext.mutedText
+                    )
+                    BrandPickerSection(
+                        brands = availableBrands,
+                        selectedBrandId = selectedBrand.id,
+                        onSelect = { brand ->
+                            selectedBrand = brand
+                            name = brand.displayName
+                        }
+                    )
+                }
+
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Nama dompet") },
+                    placeholder = { Text("Contoh: BCA Gaji, GoPay") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
                 OutlinedTextField(
                     value = balanceText,
                     onValueChange = { balanceText = it.filter { c -> c.isDigit() || c == '-' } },
                     label = { Text("Saldo awal (Rp)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(
@@ -230,12 +274,15 @@ fun AddEditWalletDialog(
             }
         },
         confirmButton = {
-            Button(onClick = {
-                if (name.isNotBlank()) {
-                    onSave(name.trim(), type, colorHex, balanceText.toLongOrNull() ?: 0L, isDefault)
-                }
-            }) {
-                Text("Simpan")
+            Button(
+                onClick = {
+                    val finalName = name.trim().ifBlank { selectedBrand.displayName }
+                    val brandColor = IndonesianBrands.resolve(finalName, type).hexColor
+                    onSave(finalName, type, brandColor, balanceText.toLongOrNull() ?: 0L, isDefault)
+                },
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Text("Simpan", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
@@ -250,6 +297,7 @@ fun TransferDialog(
     onDismiss: () -> Unit,
     onConfirm: (fromId: String, toId: String, amount: Long, note: String) -> Unit
 ) {
+    val ext = BukasThemeDefaults.colors
     var fromId by remember { mutableStateOf(wallets.firstOrNull()?.id ?: "") }
     var toId by remember { mutableStateOf(wallets.getOrNull(1)?.id ?: wallets.firstOrNull()?.id ?: "") }
     var amountText by remember { mutableStateOf("") }
@@ -257,19 +305,35 @@ fun TransferDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Transfer Antar Dompet") },
+        shape = RoundedCornerShape(20.dp),
+        containerColor = ext.cardBg,
+        title = { Text("Transfer antar dompet") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Dari dompet", style = MaterialTheme.typography.labelMedium)
+                Text("Dari dompet", style = MaterialTheme.typography.labelMedium, color = ext.mutedText)
                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     wallets.forEach { w ->
-                        FilterChip(selected = fromId == w.id, onClick = { fromId = w.id }, label = { Text(w.name) })
+                        val brand = IndonesianBrands.resolve(w.name, w.walletType)
+                        FilterChip(
+                            selected = fromId == w.id,
+                            onClick = { fromId = w.id },
+                            leadingIcon = { BrandIconBadge(brand = brand, size = 20.dp) },
+                            label = { Text(w.name) },
+                            shape = RoundedCornerShape(50)
+                        )
                     }
                 }
-                Text("Ke dompet", style = MaterialTheme.typography.labelMedium)
+                Text("Ke dompet", style = MaterialTheme.typography.labelMedium, color = ext.mutedText)
                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     wallets.forEach { w ->
-                        FilterChip(selected = toId == w.id, onClick = { toId = w.id }, label = { Text(w.name) })
+                        val brand = IndonesianBrands.resolve(w.name, w.walletType)
+                        FilterChip(
+                            selected = toId == w.id,
+                            onClick = { toId = w.id },
+                            leadingIcon = { BrandIconBadge(brand = brand, size = 20.dp) },
+                            label = { Text(w.name) },
+                            shape = RoundedCornerShape(50)
+                        )
                     }
                 }
                 OutlinedTextField(
@@ -278,6 +342,7 @@ fun TransferDialog(
                     label = { Text("Nominal (Rp)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
@@ -285,18 +350,22 @@ fun TransferDialog(
                     onValueChange = { noteText = it },
                     label = { Text("Catatan (opsional)") },
                     singleLine = true,
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
         },
         confirmButton = {
-            Button(onClick = {
-                val amt = amountText.toLongOrNull() ?: 0L
-                if (amt > 0L && fromId.isNotBlank() && toId.isNotBlank() && fromId != toId) {
-                    onConfirm(fromId, toId, amt, noteText)
-                }
-            }) {
-                Text("Simpan Transfer")
+            Button(
+                onClick = {
+                    val amt = amountText.toLongOrNull() ?: 0L
+                    if (amt > 0L && fromId.isNotBlank() && toId.isNotBlank() && fromId != toId) {
+                        onConfirm(fromId, toId, amt, noteText)
+                    }
+                },
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Text("Simpan transfer")
             }
         },
         dismissButton = {
@@ -310,51 +379,71 @@ fun AddPaymentAccountDialog(
     onDismiss: () -> Unit,
     onAdd: (PaymentAccountDto) -> Unit
 ) {
-    var bankName by remember { mutableStateOf("") }
+    val ext = BukasThemeDefaults.colors
+    var selectedBrand by remember { mutableStateOf(IndonesianBrands.banks.first()) }
+    var bankName by remember { mutableStateOf("BCA") }
     var number by remember { mutableStateOf("") }
     var holder by remember { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Tambah Rekening / E-Wallet") },
+        shape = RoundedCornerShape(20.dp),
+        containerColor = ext.cardBg,
+        title = { Text("Tambah rekening atau e-wallet") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Pilih bank atau e-wallet", style = MaterialTheme.typography.labelMedium, color = ext.mutedText)
+                BrandPickerSection(
+                    brands = IndonesianBrands.allTransferBrands,
+                    selectedBrandId = selectedBrand.id,
+                    onSelect = { brand ->
+                        selectedBrand = brand
+                        bankName = brand.displayName
+                    }
+                )
                 OutlinedTextField(
                     value = bankName,
                     onValueChange = { bankName = it },
-                    label = { Text("Bank / E-Wallet (cth: BCA, GoPay)") },
+                    label = { Text("Nama bank / e-wallet") },
                     singleLine = true,
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = number,
                     onValueChange = { number = it },
-                    label = { Text("Nomor Rekening / HP") },
+                    label = { Text("Nomor rekening / HP") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = holder,
                     onValueChange = { holder = it },
-                    label = { Text("Atas Nama (opsional)") },
+                    label = { Text("Atas nama (opsional)") },
                     singleLine = true,
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
         },
         confirmButton = {
-            Button(onClick = {
-                if (bankName.isNotBlank() && number.isNotBlank()) {
-                    onAdd(
-                        PaymentAccountDto(
-                            id = UUID.randomUUID().toString(),
-                            bankName = bankName.trim(),
-                            accountNumber = number.trim(),
-                            accountHolder = holder.trim()
+            Button(
+                onClick = {
+                    if (bankName.isNotBlank() && number.isNotBlank()) {
+                        onAdd(
+                            PaymentAccountDto(
+                                id = UUID.randomUUID().toString(),
+                                bankName = bankName.trim(),
+                                accountNumber = number.trim(),
+                                accountHolder = holder.trim()
+                            )
                         )
-                    )
-                }
-            }) {
+                    }
+                },
+                shape = RoundedCornerShape(10.dp)
+            ) {
                 Text("Tambah")
             }
         },

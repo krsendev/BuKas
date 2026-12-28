@@ -1,7 +1,6 @@
 package com.bukas.app.ui
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -23,7 +22,6 @@ fun BukasApp(viewModel: MainViewModel) {
     var activeTab by remember { mutableIntStateOf(0) }
     var debtInitialSubTab by remember { mutableIntStateOf(0) }
 
-    // Sheet & Dialog states
     var showQuickCapture by remember { mutableStateOf(false) }
     var quickCaptureInitialText by remember { mutableStateOf("") }
     var quickCaptureInitialIntent by remember { mutableStateOf<QuickIntent?>(null) }
@@ -34,7 +32,6 @@ fun BukasApp(viewModel: MainViewModel) {
     var showTransferDialog by remember { mutableStateOf(false) }
     var showAddAccountDialog by remember { mutableStateOf(false) }
 
-    // Anti-Sungkan WA sheet state
     data class WaTarget(
         val contactName: String,
         val contactPhone: String,
@@ -59,65 +56,52 @@ fun BukasApp(viewModel: MainViewModel) {
         Scaffold(
             snackbarHost = { SnackbarHost(snackbarHostState) },
             containerColor = MaterialTheme.colorScheme.background,
-            floatingActionButton = {
-                if (state.selectedContactDetail == null && activeTab != 3) {
-                    FloatingActionButton(
-                        onClick = {
-                            quickCaptureInitialText = ""
-                            quickCaptureInitialIntent = null
-                            showQuickCapture = true
-                        },
-                        shape = RoundedCornerShape(18.dp),
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    ) {
-                        Icon(AppIcons.Plus, contentDescription = "Catat Cepat")
-                    }
-                }
-            },
             bottomBar = {
                 if (state.selectedContactDetail == null) {
-                    NavigationBar(
-                        containerColor = ext.cardBg,
-                        tonalElevation = 0.dp
-                    ) {
-                        val navItems = listOf(
-                            Triple(0, "Beranda", AppIcons.Home),
-                            Triple(1, "Arus Kas", AppIcons.Wallet),
-                            Triple(2, "Hutang", AppIcons.Debt),
-                            Triple(3, "Atur", AppIcons.Settings)
-                        )
-                        navItems.forEach { (index, label, icon) ->
-                            val selected = activeTab == index
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = {
-                                    activeTab = index
-                                    if (index == 2) debtInitialSubTab = 0
-                                },
-                                icon = {
-                                    if (index == 2 && state.dashboard.mutualOffsetCount > 0) {
-                                        BadgedBox(badge = { Badge { Text("${state.dashboard.mutualOffsetCount}") } }) {
+                    Column {
+                        HorizontalDivider(color = ext.border, thickness = 1.dp)
+                        NavigationBar(
+                            containerColor = ext.cardBg,
+                            tonalElevation = 0.dp
+                        ) {
+                            val navItems = listOf(
+                                Triple(0, "Beranda", AppIcons.Home),
+                                Triple(1, "Arus Kas", AppIcons.Wallet),
+                                Triple(2, "Hutang", AppIcons.Debt),
+                                Triple(3, "Atur", AppIcons.Settings)
+                            )
+                            navItems.forEach { (index, label, icon) ->
+                                val selected = activeTab == index
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = {
+                                        activeTab = index
+                                        if (index == 2) debtInitialSubTab = 0
+                                    },
+                                    icon = {
+                                        if (index == 2 && state.dashboard.mutualOffsetCount > 0) {
+                                            BadgedBox(badge = { Badge { Text("${state.dashboard.mutualOffsetCount}") } }) {
+                                                Icon(icon, contentDescription = label)
+                                            }
+                                        } else {
                                             Icon(icon, contentDescription = label)
                                         }
-                                    } else {
-                                        Icon(icon, contentDescription = label)
-                                    }
-                                },
-                                label = {
-                                    Text(
-                                        label,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                    },
+                                    label = {
+                                        Text(
+                                            label,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                    },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                                        indicatorColor = ext.incomeSoft,
+                                        unselectedIconColor = ext.mutedText,
+                                        unselectedTextColor = ext.mutedText
                                     )
-                                },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                                    indicatorColor = ext.incomeSoft,
-                                    unselectedIconColor = ext.mutedText,
-                                    unselectedTextColor = ext.mutedText
                                 )
-                            )
+                            }
                         }
                     }
                 }
@@ -280,7 +264,6 @@ fun BukasApp(viewModel: MainViewModel) {
             }
         }
 
-        // Modals
         if (showQuickCapture) {
             QuickCaptureSheet(
                 initialText = quickCaptureInitialText,

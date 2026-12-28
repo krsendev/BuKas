@@ -73,7 +73,6 @@ fun QuickCaptureSheet(
     var userEditedManually by remember { mutableStateOf(false) }
     var parsedPreview by remember { mutableStateOf<ParsedQuickInputDto?>(null) }
 
-    // Live on-device Rust NLP parsing
     LaunchedEffect(rawInput) {
         if (rawInput.isBlank()) {
             parsedPreview = null
@@ -115,7 +114,7 @@ fun QuickCaptureSheet(
             val copied = Formatters.copyUriToInternalStorage(context, uri, "receipts", "bukti")
             if (copied != null) {
                 receiptPath = copied
-                Toast.makeText(context, "Foto bukti dilampirkan!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Foto bukti dilampirkan", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -125,7 +124,7 @@ fun QuickCaptureSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = ext.cardBg,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
     ) {
         Column(
             modifier = Modifier
@@ -139,25 +138,22 @@ fun QuickCaptureSheet(
                 BukasMascotAvatar(size = 36.dp)
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Catat Cepat BuKas", style = MaterialTheme.typography.titleLarge)
+                    Text("Catat cepat", style = MaterialTheme.typography.titleLarge)
                     Text(
-                        "Ketik 1 kalimat santai atau isi kolom di bawah",
+                        "Tulis satu kalimat santai atau isi kolom di bawah",
                         style = MaterialTheme.typography.bodySmall,
                         color = ext.mutedText
                     )
                 }
             }
 
-            // Natural language capture field + Voice Input button
             OutlinedTextField(
                 value = rawInput,
                 onValueChange = {
                     userEditedManually = false
                     rawInput = it
                 },
-                placeholder = {
-                    Text("cth: ditalangin Raka 45rb sate bayar gajian")
-                },
+                placeholder = { Text("Contoh: ditalangin Raka 45rb sate bayar gajian") },
                 singleLine = true,
                 trailingIcon = {
                     IconButton(onClick = {
@@ -165,7 +161,7 @@ fun QuickCaptureSheet(
                             val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "id-ID")
-                                putExtra(RecognizerIntent.EXTRA_PROMPT, "Sebutkan transaksi atau hutang...")
+                                putExtra(RecognizerIntent.EXTRA_PROMPT, "Sebutkan transaksi atau hutang")
                             }
                             voiceLauncher.launch(i)
                         } catch (_: Exception) {
@@ -175,11 +171,10 @@ fun QuickCaptureSheet(
                         Icon(AppIcons.Mic, contentDescription = "Input suara", tint = MaterialTheme.colorScheme.primary)
                     }
                 },
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // Live NLP preview chips
             parsedPreview?.let { p ->
                 Row(
                     modifier = Modifier
@@ -198,25 +193,16 @@ fun QuickCaptureSheet(
                             QuickIntent.EXPENSE, QuickIntent.I_OWE -> ext.expense
                         }
                     )
-                    p.amount?.let {
-                        StatusPill(Formatters.rupiah(it), ext.softBg, MaterialTheme.colorScheme.onSurface)
-                    }
-                    p.contactName?.let {
-                        StatusPill(it, ext.infoSoft, ext.info)
-                    }
-                    p.walletName?.let {
-                        StatusPill(it, ext.softBg, MaterialTheme.colorScheme.onSurface)
-                    }
-                    p.dueDateLabel?.let {
-                        StatusPill("Tenggat: $it", ext.warningSoft, ext.warning)
-                    }
+                    p.amount?.let { StatusPill(Formatters.rupiah(it), ext.softBg, MaterialTheme.colorScheme.onSurface) }
+                    p.contactName?.let { StatusPill(it, ext.infoSoft, ext.info) }
+                    p.walletName?.let { StatusPill(it, ext.softBg, MaterialTheme.colorScheme.onSurface) }
+                    p.dueDateLabel?.let { StatusPill("Tenggat $it", ext.warningSoft, ext.warning) }
                 }
             }
 
-            // Quick examples row
             if (rawInput.isBlank()) {
                 val examples = listOf(
-                    "kopi 28rb qris",
+                    "kopi 28rb gopay",
                     "gajian 5jt masuk bca",
                     "ditalangin Raka 45rb sate bayar gajian",
                     "pinjemin Dika 150rb"
@@ -240,7 +226,6 @@ fun QuickCaptureSheet(
 
             HorizontalDivider(color = ext.border)
 
-            // 4-Intent segmented pills
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -248,9 +233,8 @@ fun QuickCaptureSheet(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 QuickIntent.entries.forEach { item ->
-                    val selected = intent == item
                     FilterChip(
-                        selected = selected,
+                        selected = intent == item,
                         onClick = {
                             userEditedManually = true
                             intent = item
@@ -259,12 +243,11 @@ fun QuickCaptureSheet(
                             }
                         },
                         label = { Text(item.label) },
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(50)
                     )
                 }
             }
 
-            // Amount & Title
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedTextField(
                     value = amountText,
@@ -275,7 +258,7 @@ fun QuickCaptureSheet(
                     label = { Text("Nominal (Rp)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.weight(1f)
                 )
                 OutlinedTextField(
@@ -286,7 +269,7 @@ fun QuickCaptureSheet(
                     },
                     label = { Text("Kategori") },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -297,13 +280,12 @@ fun QuickCaptureSheet(
                     userEditedManually = true
                     titleText = it
                 },
-                label = { Text("Keterangan singkat") },
+                label = { Text("Keterangan") },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // Debt-specific fields
             if (intent == QuickIntent.I_OWE || intent == QuickIntent.OWED_TO_ME) {
                 OutlinedTextField(
                     value = contactName,
@@ -311,9 +293,9 @@ fun QuickCaptureSheet(
                         userEditedManually = true
                         contactName = it
                     },
-                    label = { Text("Nama orang / kontak") },
+                    label = { Text("Nama kontak") },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (contacts.isNotEmpty() && contactName.isBlank()) {
@@ -328,14 +310,14 @@ fun QuickCaptureSheet(
                                     contactName = c.name
                                     contactPhone = c.phoneNumber
                                 },
-                                label = { Text(c.name) }
+                                label = { Text(c.name) },
+                                shape = RoundedCornerShape(50)
                             )
                         }
                     }
                 }
 
-                // Due date quick chips
-                Text("Jatuh Tempo", style = MaterialTheme.typography.labelMedium, color = ext.mutedText)
+                Text("Jatuh tempo", style = MaterialTheme.typography.labelMedium, color = ext.mutedText)
                 val paydayEpoch = remember(today, paydayOfMonth) {
                     val d = LocalDate.ofEpochDay(today)
                     val maxThis = d.lengthOfMonth()
@@ -350,21 +332,21 @@ fun QuickCaptureSheet(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    val options = listOf(
+                    listOf(
                         "Tanpa" to null,
                         "Besok" to (today + 1),
                         "3 hari" to (today + 3),
                         "7 hari" to (today + 7),
                         "Gajian" to paydayEpoch
-                    )
-                    options.forEach { (label, epoch) ->
+                    ).forEach { (label, epoch) ->
                         FilterChip(
                             selected = dueDateEpochDay == epoch,
                             onClick = {
                                 userEditedManually = true
                                 dueDateEpochDay = epoch
                             },
-                            label = { Text(label) }
+                            label = { Text(label) },
+                            shape = RoundedCornerShape(50)
                         )
                     }
                 }
@@ -373,10 +355,10 @@ fun QuickCaptureSheet(
                     OutlinedTextField(
                         value = splitSelfText,
                         onValueChange = { splitSelfText = it.filter { ch -> ch.isDigit() } },
-                        label = { Text("Porsi sendiri opsional (split bill Rp)") },
+                        label = { Text("Porsi sendiri opsional (Rp)") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -389,8 +371,8 @@ fun QuickCaptureSheet(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Sesuaikan saldo dompet", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                         Text(
-                            if (intent == QuickIntent.OWED_TO_ME) "Kurangi dompet (tidak masuk grafik jajan)"
-                            else "Nyalakan jika uang tunai/transfer masuk dompet",
+                            if (intent == QuickIntent.OWED_TO_ME) "Kurangi dompet tanpa masuk grafik pengeluaran"
+                            else "Nyalakan bila uang tunai atau transfer masuk dompet",
                             style = MaterialTheme.typography.bodySmall,
                             color = ext.mutedText
                         )
@@ -399,7 +381,6 @@ fun QuickCaptureSheet(
                 }
             }
 
-            // Wallet selector
             if (affectWallet || intent == QuickIntent.EXPENSE || intent == QuickIntent.INCOME) {
                 Text("Dompet", style = MaterialTheme.typography.labelMedium, color = ext.mutedText)
                 Row(
@@ -407,10 +388,13 @@ fun QuickCaptureSheet(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     wallets.forEach { w ->
+                        val brand = IndonesianBrands.resolve(w.name, w.walletType)
                         FilterChip(
                             selected = selectedWalletId == w.id,
                             onClick = { selectedWalletId = w.id },
-                            label = { Text(w.name) }
+                            leadingIcon = { BrandIconBadge(brand = brand, size = 20.dp) },
+                            label = { Text(w.name) },
+                            shape = RoundedCornerShape(50)
                         )
                     }
                 }
@@ -421,7 +405,7 @@ fun QuickCaptureSheet(
                 onValueChange = { noteText = it },
                 label = { Text("Catatan tambahan (opsional)") },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -433,11 +417,12 @@ fun QuickCaptureSheet(
                 OutlinedButton(
                     onClick = { photoLauncher.launch("image/*") },
                     shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, ext.border)
+                    border = BorderStroke(1.dp, ext.border),
+                    modifier = Modifier.height(48.dp)
                 ) {
                     Icon(AppIcons.Camera, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(if (receiptPath != null) "Struk terlampir ✓" else "Foto Struk")
+                    Text(if (receiptPath != null) "Bukti siap" else "Foto struk")
                 }
 
                 Button(
@@ -448,7 +433,7 @@ fun QuickCaptureSheet(
                             return@Button
                         }
                         if ((intent == QuickIntent.I_OWE || intent == QuickIntent.OWED_TO_ME) && contactName.isBlank()) {
-                            Toast.makeText(context, "Nama orang / kontak wajib diisi", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "Nama kontak wajib diisi", Toast.LENGTH_SHORT).show()
                             return@Button
                         }
                         onSave(
@@ -470,7 +455,7 @@ fun QuickCaptureSheet(
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.weight(1f).height(48.dp)
                 ) {
-                    Text("Simpan Catatan", fontWeight = FontWeight.Bold)
+                    Text("Simpan catatan", fontWeight = FontWeight.Bold)
                 }
             }
         }

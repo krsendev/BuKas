@@ -5,23 +5,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,6 +37,23 @@ import com.bukas.app.ui.theme.ChartColors
 import java.time.LocalDate
 
 @Composable
+fun GroupedSurface(
+    modifier: Modifier = Modifier,
+    shape: RoundedCornerShape = RoundedCornerShape(14.dp),
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val ext = BukasThemeDefaults.colors
+    Surface(
+        shape = shape,
+        color = ext.cardBg,
+        border = BorderStroke(1.dp, ext.border),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(content = content)
+    }
+}
+
+@Composable
 fun RupiahText(
     amount: Long,
     blurred: Boolean,
@@ -73,7 +78,7 @@ fun RupiahText(
 
 @Composable
 fun BukasMascotAvatar(
-    size: Dp = 44.dp,
+    size: Dp = 40.dp,
     modifier: Modifier = Modifier
 ) {
     val ext = BukasThemeDefaults.colors
@@ -84,7 +89,7 @@ fun BukasMascotAvatar(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
-            .border(1.5.dp, ext.border, CircleShape)
+            .border(1.dp, ext.border, CircleShape)
     )
 }
 
@@ -92,7 +97,7 @@ fun BukasMascotAvatar(
 fun ContactAvatar(
     name: String,
     colorHex: String,
-    size: Dp = 42.dp
+    size: Dp = 40.dp
 ) {
     val bg = Color(Formatters.parseColorSafe(colorHex))
     Box(
@@ -100,8 +105,7 @@ fun ContactAvatar(
         modifier = Modifier
             .size(size)
             .clip(CircleShape)
-            .background(bg.copy(alpha = 0.16f))
-            .border(1.dp, bg.copy(alpha = 0.35f), CircleShape)
+            .background(bg.copy(alpha = 0.14f))
     ) {
         Text(
             text = Formatters.initials(name),
@@ -123,7 +127,7 @@ fun StatusPill(
         modifier = modifier
             .clip(RoundedCornerShape(50))
             .background(containerColor)
-            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .padding(horizontal = 8.dp, vertical = 3.dp)
     ) {
         Text(
             text = text,
@@ -153,6 +157,7 @@ fun SectionHeader(
                 color = MaterialTheme.colorScheme.onBackground
             )
             if (!subtitle.isNullOrBlank()) {
+                Spacer(Modifier.height(2.dp))
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
@@ -175,10 +180,10 @@ fun EmptyMascotState(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 28.dp, horizontal = 20.dp),
+            .padding(vertical = 28.dp, horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        BukasMascotAvatar(size = 86.dp)
+        BukasMascotAvatar(size = 80.dp)
         Spacer(Modifier.height(14.dp))
         Text(
             text = title,
@@ -194,14 +199,14 @@ fun EmptyMascotState(
             textAlign = TextAlign.Center
         )
         if (action != null) {
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(16.dp))
             action()
         }
     }
 }
 
 @Composable
-fun DebtCardItem(
+fun DebtListRow(
     debt: DebtDto,
     blurred: Boolean,
     todayEpochDay: Long = LocalDate.now().toEpochDay(),
@@ -212,127 +217,111 @@ fun DebtCardItem(
     val ext = BukasThemeDefaults.colors
     val isOwedToMe = debt.direction == DebtDirection.OWED_TO_ME
     val accent = if (isOwedToMe) ext.income else ext.expense
-    val accentSoft = if (isOwedToMe) ext.incomeSoft else ext.expenseSoft
     val paid = (debt.originalAmount - debt.remainingAmount).coerceAtLeast(0L)
     val progress = if (debt.originalAmount > 0) (paid.toFloat() / debt.originalAmount.toFloat()).coerceIn(0f, 1f) else 0f
     val isOverdue = debt.dueDateEpochDay != null && debt.dueDateEpochDay < todayEpochDay && debt.remainingAmount > 0
     val isDueSoon = debt.dueDateEpochDay != null && debt.dueDateEpochDay in todayEpochDay..(todayEpochDay + 3) && debt.remainingAmount > 0
 
-    Card(
-        onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = ext.cardBg),
-        border = BorderStroke(1.dp, if (isOverdue) ext.expense.copy(alpha = 0.45f) else ext.border),
-        modifier = Modifier.fillMaxWidth()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 14.dp)
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ContactAvatar(name = debt.contactName, colorHex = debt.avatarColorHex, size = 40.dp)
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = debt.contactName,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = debt.title,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ext.mutedText,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                Column(horizontalAlignment = Alignment.End) {
-                    RupiahText(
-                        amount = if (debt.remainingAmount > 0) debt.remainingAmount else debt.originalAmount,
-                        blurred = blurred,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = if (debt.remainingAmount > 0) accent else ext.mutedText
-                    )
-                    StatusPill(
-                        text = when {
-                            debt.remainingAmount <= 0L -> "Lunas"
-                            isOverdue -> Formatters.dueLabel(debt.dueDateEpochDay, todayEpochDay)
-                            isDueSoon -> Formatters.dueLabel(debt.dueDateEpochDay, todayEpochDay)
-                            else -> if (isOwedToMe) "Piutang" else "Hutangku"
-                        },
-                        containerColor = when {
-                            debt.remainingAmount <= 0L -> ext.incomeSoft
-                            isOverdue -> ext.expenseSoft
-                            isDueSoon -> ext.warningSoft
-                            else -> accentSoft
-                        },
-                        contentColor = when {
-                            debt.remainingAmount <= 0L -> ext.income
-                            isOverdue -> ext.expense
-                            isDueSoon -> ext.warning
-                            else -> accent
-                        }
-                    )
-                }
-            }
-
-            if (paid > 0 && debt.remainingAmount > 0) {
-                Spacer(Modifier.height(10.dp))
-                LinearProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .clip(RoundedCornerShape(4.dp)),
-                    color = accent,
-                    trackColor = ext.softBg
-                )
-                Spacer(Modifier.height(4.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ContactAvatar(name = debt.contactName, colorHex = debt.avatarColorHex, size = 40.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (blurred) "Sudah dicicil sebagian" else "Terbayar ${Formatters.rupiahCompact(paid)} dari ${Formatters.rupiahCompact(debt.originalAmount)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = ext.mutedText
+                    text = debt.contactName,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = debt.title,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ext.mutedText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
+            Spacer(Modifier.width(10.dp))
+            Column(horizontalAlignment = Alignment.End) {
+                RupiahText(
+                    amount = if (debt.remainingAmount > 0) debt.remainingAmount else debt.originalAmount,
+                    blurred = blurred,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = if (debt.remainingAmount > 0) accent else ext.mutedText
+                )
+                Spacer(Modifier.height(3.dp))
+                val (badgeLabel, badgeBg, badgeFg) = when {
+                    debt.remainingAmount <= 0L -> Triple("Lunas", ext.incomeSoft, ext.income)
+                    isOverdue -> Triple(Formatters.dueLabel(debt.dueDateEpochDay, todayEpochDay), ext.expenseSoft, ext.expense)
+                    isDueSoon -> Triple(Formatters.dueLabel(debt.dueDateEpochDay, todayEpochDay), ext.warningSoft, ext.warning)
+                    else -> Triple(if (isOwedToMe) "Piutang" else "Hutangku", ext.softBg, ext.mutedText)
+                }
+                StatusPill(badgeLabel, badgeBg, badgeFg)
+            }
+        }
 
-            if (debt.remainingAmount > 0 && (onPayClick != null || onWaClick != null)) {
-                Spacer(Modifier.height(10.dp))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    if (onPayClick != null) {
-                        androidx.compose.material3.OutlinedButton(
-                            onClick = onPayClick,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, ext.border),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier.weight(1f).height(34.dp)
-                        ) {
-                            Text(
-                                text = if (isOwedToMe) "Catat Bayar" else "Bayar / Cicil",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
+        if (paid > 0 && debt.remainingAmount > 0) {
+            Spacer(Modifier.height(10.dp))
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(5.dp)
+                    .clip(RoundedCornerShape(50)),
+                color = accent,
+                trackColor = ext.softBg
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = if (blurred) "Sudah dicicil sebagian" else "Terbayar ${Formatters.rupiah(paid)} dari ${Formatters.rupiah(debt.originalAmount)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = ext.mutedText
+            )
+        }
+
+        if (debt.remainingAmount > 0 && (onPayClick != null || onWaClick != null)) {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                if (onPayClick != null) {
+                    OutlinedButton(
+                        onClick = onPayClick,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, ext.border),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        modifier = Modifier.weight(1f).height(38.dp)
+                    ) {
+                        Text(
+                            text = if (isOwedToMe) "Catat bayar" else "Bayar / cicil",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
                     }
-                    if (onWaClick != null) {
-                        androidx.compose.material3.Button(
-                            onClick = onWaClick,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                                containerColor = accentSoft,
-                                contentColor = accent
-                            ),
-                            elevation = androidx.compose.material3.ButtonDefaults.buttonElevation(0.dp, 0.dp),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier.weight(1f).height(34.dp)
-                        ) {
-                            Text(
-                                text = if (isOwedToMe) "WA Anti-Sungkan" else "Info Bayar WA",
-                                style = MaterialTheme.typography.labelMedium
-                            )
-                        }
+                }
+                if (onWaClick != null) {
+                    Button(
+                        onClick = onWaClick,
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ext.softBg,
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        ),
+                        elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        modifier = Modifier.weight(1f).height(38.dp)
+                    ) {
+                        Text(
+                            text = if (isOwedToMe) "Ingatkan WA" else "Konfirmasi WA",
+                            style = MaterialTheme.typography.labelMedium
+                        )
                     }
                 }
             }
@@ -353,7 +342,7 @@ fun CategoryDonutChart(
             text = "Belum ada pengeluaran murni di bulan ini.",
             style = MaterialTheme.typography.bodyMedium,
             color = ext.mutedText,
-            modifier = modifier.padding(vertical = 12.dp)
+            modifier = modifier.padding(vertical = 8.dp)
         )
         return
     }
@@ -362,9 +351,9 @@ fun CategoryDonutChart(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(116.dp)) {
-            Canvas(modifier = Modifier.size(106.dp)) {
-                val stroke = 20.dp.toPx()
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(104.dp)) {
+            Canvas(modifier = Modifier.size(96.dp)) {
+                val stroke = 16.dp.toPx()
                 var startAngle = -90f
                 categories.take(6).forEachIndexed { idx, cat ->
                     val sweep = (cat.amount.toFloat() / totalExpense.toFloat()) * 360f
@@ -392,12 +381,12 @@ fun CategoryDonutChart(
             }
         }
         Spacer(Modifier.width(16.dp))
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             categories.take(5).forEachIndexed { idx, cat ->
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Box(
                         modifier = Modifier
-                            .size(10.dp)
+                            .size(8.dp)
                             .clip(CircleShape)
                             .background(ChartColors[idx % ChartColors.size])
                     )
@@ -410,6 +399,15 @@ fun CategoryDonutChart(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
+                    Spacer(Modifier.width(6.dp))
+                    RupiahText(
+                        amount = cat.amount,
+                        blurred = blurred,
+                        compact = true,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(Modifier.width(6.dp))
                     Text(
                         text = "${cat.percent.toInt()}%",
                         style = MaterialTheme.typography.labelSmall,

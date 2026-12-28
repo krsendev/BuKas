@@ -16,6 +16,7 @@ import com.bukas.app.core.DebtDirection
 import com.bukas.app.core.Formatters
 import com.bukas.app.core.PaymentAccountDto
 import com.bukas.app.core.WaItemInput
+import com.bukas.app.ui.components.IndonesianBrands
 import java.io.File
 import java.io.FileOutputStream
 import java.time.LocalDate
@@ -34,7 +35,7 @@ object DebtCardRenderer {
         qrisImagePath: String?
     ): Bitmap {
         val width = 1080
-        val pad = 72f
+        val pad = 64f
         val innerPad = 56f
         val cardLeft = pad
         val cardRight = width - pad
@@ -51,59 +52,49 @@ object DebtCardRenderer {
             }
         } else null
 
-        // Calculate dynamic height
-        var estHeight = 600f
+        var estHeight = 580f
         if (visibleItems.isNotEmpty()) estHeight += 80f + visibleItems.size * 76f
-        if (visibleAccounts.isNotEmpty()) estHeight += 90f + visibleAccounts.size * 68f
+        if (visibleAccounts.isNotEmpty()) estHeight += 90f + visibleAccounts.size * 86f
         if (qrisBitmap != null) estHeight += 360f
-        estHeight += 150f
-        val height = estHeight.toInt().coerceAtLeast(980)
+        estHeight += 210f
+        val height = estHeight.toInt().coerceAtLeast(1020)
 
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
 
-        // Palette
-        val bgCream = Color.parseColor("#F5EFE3")
+        val bgCanvas = Color.parseColor("#F5F6F8")
         val cardWhite = Color.WHITE
-        val ink = Color.parseColor("#171B19")
-        val muted = Color.parseColor("#5B635E")
-        val border = Color.parseColor("#E5DFD3")
+        val ink = Color.parseColor("#111827")
+        val muted = Color.parseColor("#667085")
+        val border = Color.parseColor("#E4E7EC")
         val accent = if (direction == DebtDirection.OWED_TO_ME) {
-            Color.parseColor("#0F6B54")
+            Color.parseColor("#0D7A5F")
         } else {
-            Color.parseColor("#C84B31")
+            Color.parseColor("#D92D20")
         }
         val accentSoft = if (direction == DebtDirection.OWED_TO_ME) {
-            Color.parseColor("#E6F4EF")
+            Color.parseColor("#E6F4F0")
         } else {
-            Color.parseColor("#FCECE8")
+            Color.parseColor("#FEF3F2")
         }
 
-        // Outer background
-        canvas.drawColor(bgCream)
+        canvas.drawColor(bgCanvas)
 
-        // Card container with soft shadow
-        val cardRect = RectF(cardLeft, 64f, cardRight, height - 64f)
-        val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#14000000")
-        }
-        canvas.drawRoundRect(RectF(cardLeft, 72f, cardRight, height - 54f), 44f, 44f, shadowPaint)
-
+        val cardRect = RectF(cardLeft, 56f, cardRight, height - 56f)
         val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cardWhite }
-        canvas.drawRoundRect(cardRect, 44f, 44f, cardPaint)
+        canvas.drawRoundRect(cardRect, 36f, 36f, cardPaint)
         val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = border
             style = Paint.Style.STROKE
             strokeWidth = 3f
         }
-        canvas.drawRoundRect(cardRect, 44f, 44f, strokePaint)
+        canvas.drawRoundRect(cardRect, 36f, 36f, strokePaint)
 
-        var y = 128f
+        var y = 112f
 
-        // Header: BuKas Mascot badge + Brand
         val mascot = BitmapFactory.decodeResource(context.resources, R.drawable.mascot_bukas)
         if (mascot != null) {
-            val badgeSize = 112f
+            val badgeSize = 96f
             val clipPath = Path().apply {
                 addCircle(contentLeft + badgeSize / 2f, y + badgeSize / 2f, badgeSize / 2f, Path.Direction.CW)
             }
@@ -116,42 +107,40 @@ object DebtCardRenderer {
 
         val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = ink
-            textSize = 44f
+            textSize = 42f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val subBrandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = muted
-            textSize = 26f
+            textSize = 25f
         }
-        canvas.drawText("BuKas", contentLeft + 138f, y + 48f, brandPaint)
-        canvas.drawText("Buku Kas & Hutang", contentLeft + 138f, y + 88f, subBrandPaint)
+        canvas.drawText("BuKas", contentLeft + 122f, y + 42f, brandPaint)
+        canvas.drawText("Buku Kas & Hutang", contentLeft + 122f, y + 78f, subBrandPaint)
 
         val datePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = muted
-            textSize = 26f
+            textSize = 25f
             textAlign = Paint.Align.RIGHT
         }
-        canvas.drawText(Formatters.dateId(LocalDate.now().toEpochDay()), contentRight, y + 58f, datePaint)
+        canvas.drawText(Formatters.dateId(LocalDate.now().toEpochDay()), contentRight, y + 54f, datePaint)
 
-        y += 164f
+        y += 148f
 
-        // Status pill
-        val statusLabel = if (direction == DebtDirection.OWED_TO_ME) "RINGKASAN PIUTANG" else "RINGKASAN HUTANG"
+        val statusLabel = if (direction == DebtDirection.OWED_TO_ME) "Ringkasan piutang" else "Ringkasan hutang"
         val pillTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = accent
-            textSize = 24f
+            textSize = 25f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
-        val pillWidth = pillTextPaint.measureText(statusLabel) + 52f
+        val pillWidth = pillTextPaint.measureText(statusLabel) + 48f
         val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accentSoft }
-        canvas.drawRoundRect(RectF(contentLeft, y, contentLeft + pillWidth, y + 56f), 28f, 28f, pillPaint)
-        canvas.drawText(statusLabel, contentLeft + 26f, y + 37f, pillTextPaint)
-        y += 102f
+        canvas.drawRoundRect(RectF(contentLeft, y, contentLeft + pillWidth, y + 52f), 26f, 26f, pillPaint)
+        canvas.drawText(statusLabel, contentLeft + 24f, y + 35f, pillTextPaint)
+        y += 96f
 
-        // Contact name & big amount
         val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = muted
-            textSize = 30f
+            textSize = 28f
         }
         canvas.drawText(
             if (direction == DebtDirection.OWED_TO_ME) "Catatan untuk $contactName" else "Catatan ke $contactName",
@@ -159,31 +148,29 @@ object DebtCardRenderer {
             y,
             labelPaint
         )
-        y += 88f
+        y += 86f
 
         val amountPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = ink
-            textSize = 86f
+            textSize = 84f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         canvas.drawText(Formatters.rupiah(netAmount), contentLeft, y, amountPaint)
-        y += 44f
+        y += 40f
 
-        // Progress bar when partial payments exist
         if (totalOriginal > netAmount && totalOriginal > 0) {
             val paid = (totalOriginal - netAmount).coerceAtLeast(0L)
             val ratio = (paid.toFloat() / totalOriginal.toFloat()).coerceIn(0f, 1f)
-            val barRect = RectF(contentLeft, y, contentRight, y + 20f)
-            val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = border }
-            canvas.drawRoundRect(barRect, 10f, 10f, trackPaint)
+            val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#ECEEF2") }
+            canvas.drawRoundRect(RectF(contentLeft, y, contentRight, y + 18f), 9f, 9f, trackPaint)
             val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent }
             canvas.drawRoundRect(
-                RectF(contentLeft, y, contentLeft + (contentRight - contentLeft) * ratio, y + 20f),
-                10f,
-                10f,
+                RectF(contentLeft, y, contentLeft + (contentRight - contentLeft) * ratio, y + 18f),
+                9f,
+                9f,
                 fillPaint
             )
-            y += 52f
+            y += 48f
             val progTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = muted
                 textSize = 24f
@@ -197,18 +184,17 @@ object DebtCardRenderer {
             y += 28f
         }
 
-        // Divider
         val divPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = border
             strokeWidth = 2f
         }
         y += 20f
         canvas.drawLine(contentLeft, y, contentRight, y, divPaint)
-        y += 54f
+        y += 52f
 
         val sectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = accent
-            textSize = 26f
+            color = muted
+            textSize = 25f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val itemTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -227,42 +213,61 @@ object DebtCardRenderer {
         }
 
         if (visibleItems.isNotEmpty()) {
-            canvas.drawText("RINCIAN CATATAN", contentLeft, y, sectionPaint)
-            y += 46f
+            canvas.drawText("Rincian catatan", contentLeft, y, sectionPaint)
+            y += 48f
             for (item in visibleItems) {
                 val titleText = if (item.title.length > 26) item.title.take(25) + "…" else item.title
                 canvas.drawText(titleText, contentLeft, y, itemTitlePaint)
                 canvas.drawText(Formatters.rupiah(item.remainingAmount), contentRight, y, itemAmtPaint)
                 if (!item.dueDateLabel.isNullOrBlank()) {
                     y += 30f
-                    canvas.drawText("Tenggat: ${item.dueDateLabel}", contentLeft, y, itemMetaPaint)
+                    canvas.drawText("Tenggat ${item.dueDateLabel}", contentLeft, y, itemMetaPaint)
                     y += 42f
                 } else {
                     y += 60f
                 }
             }
-            y += 12f
+            y += 10f
             canvas.drawLine(contentLeft, y, contentRight, y, divPaint)
-            y += 52f
+            y += 50f
         }
 
         if (visibleAccounts.isNotEmpty()) {
-            canvas.drawText("INFO PEMBAYARAN", contentLeft, y, sectionPaint)
-            y += 46f
+            canvas.drawText("Info pembayaran", contentLeft, y, sectionPaint)
+            y += 40f
             for (acc in visibleAccounts) {
-                val accLine = "${acc.bankName}  •  ${acc.accountNumber}"
-                canvas.drawText(accLine, contentLeft, y, Paint(itemTitlePaint).apply {
-                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                })
-                if (acc.accountHolder.isNotBlank()) {
-                    y += 30f
-                    canvas.drawText("a.n. ${acc.accountHolder}", contentLeft, y, itemMetaPaint)
-                    y += 38f
-                } else {
-                    y += 54f
+                val brand = IndonesianBrands.resolve(acc.bankName)
+                val logoBmp = brand.logoRes?.let { resId ->
+                    try { BitmapFactory.decodeResource(context.resources, resId) } catch (_: Exception) { null }
                 }
+                var textX = contentLeft
+                if (logoBmp != null) {
+                    val boxW = 112f
+                    val boxH = 54f
+                    val boxRect = RectF(contentLeft, y, contentLeft + boxW, y + boxH)
+                    canvas.drawRoundRect(boxRect, 10f, 10f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
+                    canvas.drawRoundRect(boxRect, 10f, 10f, strokePaint)
+                    val maxW = boxW - 18f
+                    val maxH = boxH - 14f
+                    val ratio = minOf(maxW / logoBmp.width.toFloat(), maxH / logoBmp.height.toFloat())
+                    val dw = logoBmp.width * ratio
+                    val dh = logoBmp.height * ratio
+                    val lx = contentLeft + (boxW - dw) / 2f
+                    val ly = y + (boxH - dh) / 2f
+                    canvas.drawBitmap(logoBmp, null, RectF(lx, ly, lx + dw, ly + dh), null)
+                    textX = contentLeft + boxW + 22f
+                }
+                canvas.drawText(
+                    acc.accountNumber,
+                    textX,
+                    y + 30f,
+                    Paint(itemTitlePaint).apply { typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
+                )
+                val sub = if (acc.accountHolder.isNotBlank()) "${acc.bankName}, a.n. ${acc.accountHolder}" else acc.bankName
+                canvas.drawText(sub, textX, y + 58f, itemMetaPaint)
+                y += 84f
             }
-            y += 12f
+            y += 8f
         }
 
         if (qrisBitmap != null) {
@@ -274,19 +279,17 @@ object DebtCardRenderer {
             canvas.drawText("Scan QRIS untuk transfer praktis", width / 2f, y, Paint(itemMetaPaint).apply {
                 textAlign = Paint.Align.CENTER
             })
-            y += 42f
         }
 
-        // Gentle footer
         val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = muted
             textSize = 24f
             textAlign = Paint.Align.CENTER
         }
         canvas.drawText(
-            "Dicatat rapi di BuKas • 100% Offline & Privat",
+            "Dicatat dengan BuKas",
             width / 2f,
-            height - 102f,
+            height - 92f,
             footerPaint
         )
 

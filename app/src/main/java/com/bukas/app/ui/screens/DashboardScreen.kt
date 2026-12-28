@@ -6,7 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -15,7 +14,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -60,213 +58,142 @@ fun DashboardScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Header: BuKas mascot + Streak + Privacy Blur toggle
+        // Clean header (no middle dots, no tech tagline)
         item {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                BukasMascotAvatar(size = 46.dp)
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "BuKas",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Text(
-                        text = "Buku Kas & Hutang • 100% Offline",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ext.mutedText
-                    )
-                }
+                BukasMascotAvatar(size = 40.dp)
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = "BuKas",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.weight(1f)
+                )
                 if (dashboard.settings.onTimeStreak > 0) {
                     StatusPill(
-                        text = "${dashboard.settings.onTimeStreak}x tepat",
-                        containerColor = ext.warningSoft,
-                        contentColor = ext.warning
+                        text = "${dashboard.settings.onTimeStreak}x tepat waktu",
+                        containerColor = ext.incomeSoft,
+                        contentColor = ext.income
                     )
                     Spacer(Modifier.width(6.dp))
                 }
                 IconButton(
                     onClick = onToggleBlur,
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(44.dp)
                         .clip(CircleShape)
-                        .background(ext.softBg)
+                        .background(ext.cardBg)
                 ) {
                     Icon(
                         imageVector = if (blurred) AppIcons.EyeOff else AppIcons.Eye,
                         contentDescription = if (blurred) "Tampilkan nominal" else "Sembunyikan nominal",
-                        tint = MaterialTheme.colorScheme.onSurface
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
         }
 
-        // Safe-to-Spend Hero Card
+        // Solid editorial emerald Hero Card (no gradient wash, no nested glass boxes)
         item {
-            Card(
-                shape = RoundedCornerShape(26.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = ext.heroSolid,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            Brush.linearGradient(
-                                listOf(ext.heroStart, ext.heroEnd)
-                            )
+                Column(modifier = Modifier.padding(20.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Uang aman dipakai",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color.White.copy(alpha = 0.84f)
                         )
-                        .padding(20.dp)
-                ) {
-                    Column {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
+                        if (dashboard.nextPaydayEpochDay > 0L) {
                             Text(
-                                text = "Uang Aman Dipakai",
-                                style = MaterialTheme.typography.labelLarge,
+                                text = "Gajian ${Formatters.dateId(dashboard.nextPaydayEpochDay)}",
+                                style = MaterialTheme.typography.labelSmall,
                                 color = Color.White.copy(alpha = 0.86f)
                             )
-                            if (dashboard.nextPaydayEpochDay > 0L) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(50))
-                                        .background(Color.White.copy(alpha = 0.16f))
-                                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                                ) {
-                                    Text(
-                                        text = "Gajian: ${Formatters.dateId(dashboard.nextPaydayEpochDay)}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White
-                                    )
-                                }
-                            }
                         }
-                        Spacer(Modifier.height(6.dp))
-                        RupiahText(
-                            amount = dashboard.safeToSpend,
-                            blurred = blurred,
-                            style = MaterialTheme.typography.displaySmall,
-                            color = Color.White
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = if (blurred) {
-                                "Saldo dompet dikurangi hutang aktif"
-                            } else {
-                                "Saldo ${Formatters.rupiahCompact(dashboard.totalLiquidCash)} − Hutang ${Formatters.rupiahCompact(dashboard.totalActiveIOwe)}"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.78f)
-                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    RupiahText(
+                        amount = dashboard.safeToSpend,
+                        blurred = blurred,
+                        style = MaterialTheme.typography.displaySmall,
+                        color = Color.White
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = if (blurred) {
+                            "Saldo dompet dikurangi hutang aktif"
+                        } else {
+                            "Saldo ${Formatters.rupiah(dashboard.totalLiquidCash)} dikurangi hutang ${Formatters.rupiah(dashboard.totalActiveIOwe)}"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.76f)
+                    )
 
-                        Spacer(Modifier.height(16.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            HeroMetricPill(
-                                label = "Hutangku",
+                    Spacer(Modifier.height(16.dp))
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.16f))
+                    Spacer(Modifier.height(14.dp))
+
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Hutangku", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.76f))
+                            Spacer(Modifier.height(2.dp))
+                            RupiahText(
                                 amount = dashboard.totalActiveIOwe,
                                 blurred = blurred,
-                                modifier = Modifier.weight(1f)
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = Color.White
                             )
-                            HeroMetricPill(
-                                label = "Piutang Masuk",
+                        }
+                        Box(modifier = Modifier.width(1.dp).height(34.dp).align(Alignment.CenterVertically).background(Color.White.copy(alpha = 0.16f)))
+                        Spacer(Modifier.width(16.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Piutang masuk", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.76f))
+                            Spacer(Modifier.height(2.dp))
+                            RupiahText(
                                 amount = dashboard.totalActiveOwedToMe,
                                 blurred = blurred,
-                                modifier = Modifier.weight(1f)
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = Color.White
                             )
                         }
-                        if (dashboard.dueBeforePaydayIOwe > 0L) {
-                            Spacer(Modifier.height(10.dp))
-                            Text(
-                                text = if (blurred) {
-                                    "Ada kewajiban sebelum tanggal gajian"
-                                } else {
-                                    "Siapkan ${Formatters.rupiah(dashboard.dueBeforePaydayIOwe)} sebelum gajian"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFFFDE6A6)
-                            )
-                        }
+                    }
+
+                    if (dashboard.dueBeforePaydayIOwe > 0L) {
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = if (blurred) "Ada hutang jatuh tempo sebelum gajian"
+                            else "Sisihkan ${Formatters.rupiah(dashboard.dueBeforePaydayIOwe)} sebelum gajian",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFFDE68A)
+                        )
                     }
                 }
             }
         }
 
-        // Monthly cashflow mini strip
+        // Inline Quick Capture bar (clean pen icon, zero sparkle slop)
         item {
-            Card(
-                onClick = onOpenCashflow,
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = ext.cardBg),
+            Surface(
+                onClick = { onOpenQuickCapture("", null) },
+                shape = RoundedCornerShape(14.dp),
+                color = ext.cardBg,
                 border = BorderStroke(1.dp, ext.border),
                 modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Masuk Bulan Ini", style = MaterialTheme.typography.labelSmall, color = ext.mutedText)
-                        Spacer(Modifier.height(2.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(AppIcons.ArrowDownLeft, contentDescription = null, tint = ext.income, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            RupiahText(
-                                amount = dashboard.monthlyIncome,
-                                blurred = blurred,
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = ext.income
-                            )
-                        }
-                    }
-                    Box(
-                        modifier = Modifier
-                            .width(1.dp)
-                            .height(34.dp)
-                            .background(ext.border)
-                    )
-                    Spacer(Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Keluar Bulan Ini", style = MaterialTheme.typography.labelSmall, color = ext.mutedText)
-                        Spacer(Modifier.height(2.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(AppIcons.ArrowUpRight, contentDescription = null, tint = ext.expense, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            RupiahText(
-                                amount = dashboard.monthlyExpense,
-                                blurred = blurred,
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = ext.expense
-                            )
-                        }
-                    }
-                    Icon(AppIcons.ChevronRight, contentDescription = null, tint = ext.mutedText, modifier = Modifier.size(18.dp))
-                }
-            }
-        }
-
-        // Inline Quick Capture Bar
-        item {
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = ext.cardBg),
-                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onOpenQuickCapture("", null) }
             ) {
                 Row(
                     modifier = Modifier
@@ -274,71 +201,116 @@ fun DashboardScreen(
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(ext.incomeSoft)
-                    ) {
-                        Icon(AppIcons.Spark, contentDescription = null, tint = ext.income, modifier = Modifier.size(18.dp))
-                    }
-                    Spacer(Modifier.width(10.dp))
+                    Icon(
+                        imageVector = AppIcons.Edit,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            "Catat cepat 1 kalimat...",
-                            style = MaterialTheme.typography.bodyLarge,
+                            text = "Catat cepat satu kalimat",
+                            style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            "cth: \"kopi 28rb qris\" atau \"ditalangin Raka 45rb\"",
-                            style = MaterialTheme.typography.labelSmall,
+                            text = "Contoh: kopi 28rb gopay atau ditalangin Raka 45rb",
+                            style = MaterialTheme.typography.bodySmall,
                             color = ext.mutedText
                         )
                     }
                     Icon(
-                        AppIcons.Mic,
+                        imageVector = AppIcons.Mic,
                         contentDescription = "Input suara",
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = ext.mutedText,
                         modifier = Modifier.size(20.dp)
                     )
                 }
             }
         }
 
-        // Smart Nudges (Mutual Offset / Micro-debt / Payday)
-        if (dashboard.nudges.isNotEmpty()) {
-            items(dashboard.nudges.take(2)) { nudge ->
-                val isOffset = nudge.kind == "MUTUAL_OFFSET"
-                val bg = if (isOffset) ext.warningSoft else ext.infoSoft
-                val fg = if (isOffset) ext.warning else ext.info
-                Card(
-                    onClick = {
-                        when {
-                            isOffset -> onOpenNetting()
-                            nudge.contactId != null -> onOpenDebtContact(nudge.contactId)
-                        }
-                    },
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = bg),
-                    border = BorderStroke(1.dp, fg.copy(alpha = 0.25f)),
-                    modifier = Modifier.fillMaxWidth()
+        // Monthly cashflow shortcut strip
+        item {
+            GroupedSurface {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onOpenCashflow)
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(nudge.title, style = MaterialTheme.typography.titleSmall, color = fg)
-                            Spacer(Modifier.height(2.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Masuk bulan ini", style = MaterialTheme.typography.labelSmall, color = ext.mutedText)
+                        Spacer(Modifier.height(2.dp))
+                        RupiahText(
+                            amount = dashboard.monthlyIncome,
+                            blurred = blurred,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = ext.income
+                        )
+                    }
+                    Box(modifier = Modifier.width(1.dp).height(30.dp).background(ext.border))
+                    Spacer(Modifier.width(16.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Keluar bulan ini", style = MaterialTheme.typography.labelSmall, color = ext.mutedText)
+                        Spacer(Modifier.height(2.dp))
+                        RupiahText(
+                            amount = dashboard.monthlyExpense,
+                            blurred = blurred,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    Icon(AppIcons.ChevronRight, contentDescription = null, tint = ext.mutedText, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+
+        // Smart Nudges (clean white row with slim amber indicator — no pastel banner slop)
+        if (dashboard.nudges.isNotEmpty()) {
+            item {
+                GroupedSurface {
+                    dashboard.nudges.take(2).forEachIndexed { idx, nudge ->
+                        val isOffset = nudge.kind == "MUTUAL_OFFSET"
+                        val accent = if (isOffset) ext.warning else ext.info
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    when {
+                                        isOffset -> onOpenNetting()
+                                        nudge.contactId != null -> onOpenDebtContact(nudge.contactId)
+                                    }
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(4.dp)
+                                    .height(34.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(accent)
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(nudge.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                                Text(
+                                    if (blurred) "Ketuk untuk melihat rincian" else nudge.subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ext.mutedText
+                                )
+                            }
                             Text(
-                                if (blurred) "Ketuk untuk lihat detail & aksi cepat" else nudge.subtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface
+                                text = if (isOffset) "Potong" else "Lihat",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = accent
                             )
                         }
-                        Spacer(Modifier.width(8.dp))
-                        Icon(AppIcons.ChevronRight, contentDescription = null, tint = fg)
+                        if (idx < dashboard.nudges.take(2).lastIndex) {
+                            HorizontalDivider(color = ext.border)
+                        }
                     }
                 }
             }
@@ -347,150 +319,128 @@ fun DashboardScreen(
         if (isCompletelyEmpty) {
             item {
                 EmptyMascotState(
-                    title = "Halo! Aku BuKas, teman rapiin uangmu",
-                    subtitle = "Belum ada catatan nih. Mulai ketik 1 kalimat di atas, atau muat data contoh dulu biar langsung lihat semua fitur!",
+                    title = "Belum ada catatan",
+                    subtitle = "Mulai ketik satu kalimat di atas, atau muat data contoh untuk mencoba semua fitur.",
                     action = {
-                        Button(
-                            onClick = onLoadSampleData,
-                            shape = RoundedCornerShape(14.dp)
-                        ) {
-                            Text("Muat Data Contoh", fontWeight = FontWeight.Bold)
+                        Button(onClick = onLoadSampleData, shape = RoundedCornerShape(14.dp)) {
+                            Text("Muat data contoh", fontWeight = FontWeight.Bold)
                         }
                     }
                 )
             }
         } else {
-            // Radar Urgensi header + filters
             item {
-                SectionHeader(
-                    title = "Radar Jatuh Tempo",
-                    subtitle = "Diurutkan dari yang paling mendesak"
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf("ALL" to "Semua", "I_OWE" to "Hutangku", "OWED_TO_ME" to "Piutang").forEach { (key, label) ->
-                        FilterChip(
-                            selected = filter == key,
-                            onClick = { filter = key },
-                            label = { Text(label) },
-                            shape = RoundedCornerShape(50)
-                        )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Jatuh tempo", style = MaterialTheme.typography.titleLarge)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf("ALL" to "Semua", "I_OWE" to "Hutangku", "OWED_TO_ME" to "Piutang").forEach { (key, label) ->
+                            FilterChip(
+                                selected = filter == key,
+                                onClick = { filter = key },
+                                label = { Text(label) },
+                                shape = RoundedCornerShape(50)
+                            )
+                        }
                     }
                 }
             }
 
             if (overdue.isNotEmpty()) {
                 item {
-                    Text(
-                        "LEWAT JATUH TEMPO (${overdue.size})",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ext.expense,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                items(overdue, key = { "ov_${it.id}" }) { debt ->
-                    DebtCardItem(
-                        debt = debt,
+                    DebtGroupSection(
+                        heading = "Lewat tenggat (${overdue.size})",
+                        headingColor = ext.expense,
+                        debts = overdue,
                         blurred = blurred,
                         todayEpochDay = today,
-                        onClick = { onOpenDebtContact(debt.contactId) },
-                        onPayClick = { onPayDebt(debt) },
-                        onWaClick = { onWaDebt(debt) }
+                        onOpenContact = onOpenDebtContact,
+                        onPayDebt = onPayDebt,
+                        onWaDebt = onWaDebt
                     )
                 }
             }
 
             if (dueSoon.isNotEmpty()) {
                 item {
-                    Text(
-                        "SEGERA JATUH TEMPO ≤ 3 HARI (${dueSoon.size})",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ext.warning,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                items(dueSoon, key = { "ds_${it.id}" }) { debt ->
-                    DebtCardItem(
-                        debt = debt,
+                    DebtGroupSection(
+                        heading = "Segera jatuh tempo (${dueSoon.size})",
+                        headingColor = ext.warning,
+                        debts = dueSoon,
                         blurred = blurred,
                         todayEpochDay = today,
-                        onClick = { onOpenDebtContact(debt.contactId) },
-                        onPayClick = { onPayDebt(debt) },
-                        onWaClick = { onWaDebt(debt) }
+                        onOpenContact = onOpenDebtContact,
+                        onPayDebt = onPayDebt,
+                        onWaDebt = onWaDebt
                     )
                 }
             }
 
             if (active.isNotEmpty()) {
                 item {
-                    Text(
-                        "CATATAN AKTIF (${active.size})",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ext.mutedText,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                items(active, key = { "ac_${it.id}" }) { debt ->
-                    DebtCardItem(
-                        debt = debt,
+                    DebtGroupSection(
+                        heading = "Aktif lainnya (${active.size})",
+                        headingColor = ext.mutedText,
+                        debts = active,
                         blurred = blurred,
                         todayEpochDay = today,
-                        onClick = { onOpenDebtContact(debt.contactId) },
-                        onPayClick = { onPayDebt(debt) },
-                        onWaClick = { onWaDebt(debt) }
+                        onOpenContact = onOpenDebtContact,
+                        onPayDebt = onPayDebt,
+                        onWaDebt = onWaDebt
                     )
                 }
             }
 
             if (overdue.isEmpty() && dueSoon.isEmpty() && active.isEmpty()) {
                 item {
-                    Card(
-                        shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = ext.incomeSoft),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
+                    GroupedSurface {
                         Text(
-                            "Semua beres untuk filter ini! Nggak ada hutang atau piutang aktif.",
+                            text = "Tidak ada hutang atau piutang aktif untuk filter ini.",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = ext.income,
+                            color = ext.mutedText,
                             modifier = Modifier.padding(16.dp)
                         )
                     }
                 }
             }
         }
-
-        item { Spacer(Modifier.height(76.dp)) }
     }
 }
 
 @Composable
-private fun HeroMetricPill(
-    label: String,
-    amount: Long,
+private fun DebtGroupSection(
+    heading: String,
+    headingColor: Color,
+    debts: List<DebtDto>,
     blurred: Boolean,
-    modifier: Modifier = Modifier
+    todayEpochDay: Long,
+    onOpenContact: (String) -> Unit,
+    onPayDebt: (DebtDto) -> Unit,
+    onWaDebt: (DebtDto) -> Unit
 ) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(Color.White.copy(alpha = 0.14f))
-            .padding(horizontal = 12.dp, vertical = 10.dp)
-    ) {
+    val ext = BukasThemeDefaults.colors
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = Color.White.copy(alpha = 0.8f)
+            text = heading,
+            style = MaterialTheme.typography.labelLarge,
+            color = headingColor
         )
-        Spacer(Modifier.height(2.dp))
-        RupiahText(
-            amount = amount,
-            blurred = blurred,
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-            color = Color.White
-        )
+        GroupedSurface {
+            debts.forEachIndexed { idx, debt ->
+                DebtListRow(
+                    debt = debt,
+                    blurred = blurred,
+                    todayEpochDay = todayEpochDay,
+                    onClick = { onOpenContact(debt.contactId) },
+                    onPayClick = { onPayDebt(debt) },
+                    onWaClick = { onWaDebt(debt) }
+                )
+                if (idx < debts.lastIndex) {
+                    HorizontalDivider(color = ext.border, modifier = Modifier.padding(horizontal = 14.dp))
+                }
+            }
+        }
     }
 }

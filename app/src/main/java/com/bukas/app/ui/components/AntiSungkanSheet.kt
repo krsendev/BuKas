@@ -87,7 +87,7 @@ fun AntiSungkanSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = ext.cardBg,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
     ) {
         Column(
             modifier = Modifier
@@ -101,19 +101,18 @@ fun AntiSungkanSheet(
                 BukasMascotAvatar(size = 38.dp)
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Pesan WA Anti-Sungkan", style = MaterialTheme.typography.titleLarge)
+                    Text("Pesan WA anti-sungkan", style = MaterialTheme.typography.titleLarge)
                     Text(
-                        "Untuk $contactName • ${Formatters.rupiah(netAmount)}",
+                        "Untuk $contactName, ${Formatters.rupiah(netAmount)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = ext.mutedText
                     )
                 }
-                IconButton(onClick = { variationIndex = (variationIndex + 1) % 3 }) {
+                IconButton(onClick = { variationIndex = (variationIndex + 1) % 3 }, modifier = Modifier.size(44.dp)) {
                     Icon(AppIcons.Shuffle, contentDescription = "Acak variasi", tint = MaterialTheme.colorScheme.primary)
                 }
             }
 
-            // 5 Tone pills
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -131,34 +130,34 @@ fun AntiSungkanSheet(
                 }
             }
 
-            // Toggles
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 FilterChip(
                     selected = includeItems,
                     onClick = { includeItems = !includeItems },
-                    label = { Text("Rincian Item") }
+                    label = { Text("Rincian item") },
+                    shape = RoundedCornerShape(50)
                 )
                 FilterChip(
                     selected = includeAccounts,
                     onClick = { includeAccounts = !includeAccounts },
-                    label = { Text("Info Rekening / QRIS") },
-                    enabled = paymentAccounts.isNotEmpty() || !qrisImagePath.isNullOrBlank()
+                    label = { Text("Rekening / QRIS") },
+                    enabled = paymentAccounts.isNotEmpty() || !qrisImagePath.isNullOrBlank(),
+                    shape = RoundedCornerShape(50)
                 )
             }
 
             OutlinedTextField(
                 value = messageText,
                 onValueChange = { messageText = it },
-                label = { Text("Edit pesan sebelum kirim (variasi ${variationIndex + 1}/3)") },
+                label = { Text("Edit pesan (variasi ${variationIndex + 1}/3)") },
                 minLines = 4,
                 maxLines = 7,
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // Live PNG Card preview
             cardBitmap?.let { bmp ->
-                Text("Preview Kartu Tagihan PNG Offline", style = MaterialTheme.typography.labelMedium, color = ext.mutedText)
+                Text("Preview kartu PNG", style = MaterialTheme.typography.labelMedium, color = ext.mutedText)
                 Image(
                     bitmap = bmp.asImageBitmap(),
                     contentDescription = "Preview Kartu BuKas",
@@ -166,13 +165,12 @@ fun AntiSungkanSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 380.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(Color(0xFFF5EFE3))
-                        .border(1.dp, ext.border, RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFFF5F6F8))
+                        .border(1.dp, ext.border, RoundedCornerShape(14.dp))
                 )
             }
 
-            // Primary actions
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(
                     onClick = { WhatsAppShareHelper.copyText(context, "Pesan BuKas", messageText) },
@@ -212,12 +210,12 @@ fun AntiSungkanSheet(
                     WhatsAppShareHelper.shareImageWithCaption(context, uri, messageText)
                 },
                 shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                border = BorderStroke(1.dp, ext.border),
                 modifier = Modifier.fillMaxWidth().height(46.dp)
             ) {
                 Icon(AppIcons.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Kirim Kartu PNG + Pesan ke WA", fontWeight = FontWeight.SemiBold)
+                Text("Bagikan kartu PNG + pesan")
             }
         }
     }
