@@ -425,3 +425,151 @@ fn test_import_backup_security_strips_paths_and_rejects_oversized() {
     let huge = " ".repeat(10 * 1024 * 1024 + 64);
     assert!(target.import_backup_json(&huge).is_err());
 }
+
+#[test]
+fn test_installments_crud_pay_undo_and_pay_all() {
+    use bukas_core::formatting::{add_months_ym, due_epoch_day_for_ym};
+    use bukas_core::models::{InstallmentStatus, InstallmentTermStatus};
+
+    // Feb non-leap & leap clamping
+    assert_eq!(add_months_ym(2026, 12, 2), (2027, 2));
+    assert_eq!(add_months_ym(2026, 1, -2), (2025, 11));
+    assert_eq!(due_epoch_day_for_ym(2026, 2, 31), ymd_to_epoch_day(2026, 2, 28).unwrap());
+    assert_eq!(due_epoch_day_for_ym(2028, 2, 31), ymd_to_epoch_day(2028, 2, 29).unwrap());
+
+    let mut db = BukasDb::open_in_memory().unwrap();
+    let today = ymd_to_epoch_day(2026, 12, 10).unwrap();
+    let cash_id = db.default_wallet_id().unwrap();
+    db.update_wallet(&cash_id, "BCA", WalletType::Bank, "#00529C", 2_000_000, true)
+        .unwrap();
+
+    // Rounding remainder goes cleanly to term 1: 1_000_000 / 3 = 333_333 base + 1 on term 1
+    let id = db
+        .create_installment(
+            "spaylater",
+            "SPayLater",
+            "Mouse Wireless",
+            1_000_000,
+            333_333,
+            3,
+            15,
+            2026,
+            12,
+            1,
+            "Cicilan gadget",
+        )
+        .unwrap();
+
+    let detail = db.get_installment_detail(&id, today).unwrap();
+    assert_eq!(detail.start_year, 2026);
+    assert_eq!(detail.start_month, 11);
+    assert_eq!(detail.paid_count, 1);
+    assert_eq!(detail.remaining_count, 2);
+    assert_eq!(detail.terms[0].amount, 333_334);
+    assert_eq!(detail.terms[1].amount, 333_333);
+    assert_eq!(detail.terms[2].amount, 333_333);
+    assert_eq!(detail.terms.iter().map(|t| t.amount).sum::<i64>(), 1_000_000);
+    assert_eq!(detail.terms[0].status, InstallmentTermStatus::Paid);
+    assert_eq!(detail.terms[1].status, InstallmentTermStatus::Unpaid);
+
+    // Dashboard safe-to-spend subtracts unpaid term due before payday (25 Dec >= 15 Dec)
+    let dash = db.get_dashboard_summary(today, 2026, 12).unwrap();
+    assert_eq!(dash.active_installment_count, 1);
+    assert_eq!(dash.due_before_payday_installments, 333_333);
+    assert_eq!(dash.safe_to_spend, 2_000_000 - 333_333);
+
+    // Update due day recalculates UNPAID terms only
+    db.update_installment(&id, "kredivo", "Kredivo", "Mouse Pro", 20, "Updated")
+        .unwrap();
+    let updated = db.get_installment_detail(&id, today).unwrap();
+    assert_eq!(updated.provider_id, "kredivo");
+    assert_eq!(updated.terms[0].due_epoch_day, ymd_to_epoch_day(2026, 11, 15).unwrap());
+    assert_eq!(updated.terms[1].due_epoch_day, ymd_to_epoch_day(2026, 12, 20).unwrap());
+
+    // Pay term 2 -> wallet deducted & expense recorded
+    let term2_id = updated.terms[1].id.clone();
+    db.pay_installment_term(&term2_id, 333_333, today, true, Some(&cash_id), "Bayar ke-2", None)
+        .unwrap();
+    assert_eq!(db.list_wallets().unwrap()[0].current_balance, 2_000_000 - 333_333);
+    assert_eq!(db.get_settings().unwrap().on_time_streak, 1);
+
+    // Undo payment reverts wallet & term status
+    db.unpay_installment_term(&term2_id).unwrap();
+    assert_eq!(db.list_wallets().unwrap()[0].current_balance, 2_000_000);
+    assert_eq!(
+        db.get_installment_detail(&id, today).unwrap().terms[1].status,
+        InstallmentTermStatus::Unpaid
+    );
+
+    // Pay all remaining terms settles plan & deducts combined total
+    db.pay_all_installment_terms(&id, today, true, Some(&cash_id), "Lunas awal", None)
+        .unwrap();
+    let done = db.get_installment_detail(&id, today).unwrap();
+    assert_eq!(done.status, InstallmentStatus::Completed);
+    assert_eq!(done.remaining_count, 0);
+    assert_eq!(db.list_wallets().unwrap()[0].current_balance, 2_000_000 - 666_666);
+
+    // Reminder snapshot picks up unpaid overdue installment
+    let id2 = db
+        .create_installment("atome", "Atome", "Sepatu", 300_000, 300_000, 1, 5, 2026, 12, 0, "")
+        .unwrap();
+    let snap = db.get_reminder_snapshot(today).unwrap();
+    assert_eq!(snap.overdue_count, 1);
+    assert_eq!(snap.overdue_amount, 300_000);
+
+    db.delete_installment(&id2).unwrap();
+    assert!(db.get_installment_detail(&id2, today).is_err());
+}
+
+#[test]
+fn test_v1_to_v2_migration_and_backup_compatibility() {
+    let mut db = BukasDb::open_in_memory().unwrap();
+    let today = ymd_to_epoch_day(2026, 12, 28).unwrap();
+    db.load_sample_data(today).unwrap();
+
+    // v2 backup export/import roundtrip strips untrusted receipt path on terms
+    let raw = db.export_backup_json().unwrap();
+    let mut val: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(val["schemaVersion"], 2);
+    assert_eq!(val["installments"].as_array().unwrap().len(), 3);
+    val["installmentTerms"][0]["receiptImagePath"] = serde_json::json!("/etc/shadow");
+
+    let mut target = BukasDb::open_in_memory().unwrap();
+    let counts = target
+        .import_backup_json(&serde_json::to_string(&val).unwrap())
+        .unwrap();
+    assert_eq!(*counts.get("installments").unwrap(), 3);
+    let summary = target.get_installments_summary(today, 2026, 12, None).unwrap();
+    assert_eq!(summary.active_count, 3);
+    assert!(summary
+        .active_plans
+        .iter()
+        .all(|p| p.terms.iter().all(|t| t.receipt_image_path.is_none())));
+
+    // Legacy v1 backup JSON (without installments keys) imports cleanly
+    let mut v1 = val.clone();
+    v1["schemaVersion"] = serde_json::json!(1);
+    v1.as_object_mut().unwrap().remove("installments");
+    v1.as_object_mut().unwrap().remove("installmentTerms");
+    let v1_counts = target
+        .import_backup_json(&serde_json::to_string(&v1).unwrap())
+        .unwrap();
+    assert_eq!(*v1_counts.get("installments").unwrap(), 0);
+
+    // JSON-RPC dispatch test for installments summary
+    let req = serde_json::json!({
+        "action": "get_installments_summary",
+        "payload": {
+            "todayEpochDay": today,
+            "year": 2026,
+            "month": 12,
+            "providerFilter": null
+        }
+    })
+    .to_string();
+    let resp = dispatch(&mut db, &req);
+    let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(parsed["ok"], true);
+    assert_eq!(parsed["data"]["activeCount"], 3);
+    assert_eq!(parsed["data"]["providers"].as_array().unwrap().len(), 3);
+}

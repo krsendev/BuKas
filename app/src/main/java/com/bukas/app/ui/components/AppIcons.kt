@@ -272,4 +272,63 @@ object AppIcons {
             }
         }
     }
+
+    val Installment: ImageVector by lazy {
+        vec("Installment") {
+            path(fill = null, stroke = SolidColor(Color.Black), strokeLineWidth = 1.85f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(4f, 6f); arcToRelative(2f, 2f, 0f, false, true, 2f, -2f)
+                lineTo(18f, 4f); arcToRelative(2f, 2f, 0f, false, true, 2f, 2f)
+                lineTo(20f, 18f); arcToRelative(2f, 2f, 0f, false, true, -2f, 2f)
+                lineTo(6f, 20f); arcToRelative(2f, 2f, 0f, false, true, -2f, -2f); close()
+                moveTo(4f, 9.5f); lineTo(20f, 9.5f)
+                moveTo(8f, 14f); lineTo(10.5f, 14f)
+                moveTo(13.5f, 14f); lineTo(16f, 14f)
+                moveTo(8f, 17f); lineTo(10.5f, 17f)
+            }
+        }
+    }
+
+    val CreditCard: ImageVector by lazy {
+        vec("CreditCard") {
+            path(fill = null, stroke = SolidColor(Color.Black), strokeLineWidth = 1.85f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(3f, 7f); arcToRelative(2f, 2f, 0f, false, true, 2f, -2f)
+                lineTo(19f, 5f); arcToRelative(2f, 2f, 0f, false, true, 2f, 2f)
+                lineTo(21f, 17f); arcToRelative(2f, 2f, 0f, false, true, -2f, 2f)
+                lineTo(5f, 19f); arcToRelative(2f, 2f, 0f, false, true, -2f, -2f); close()
+                moveTo(3f, 10f); lineTo(21f, 10f)
+                moveTo(7f, 15f); lineTo(11f, 15f)
+            }
+        }
+    }
+
+    val Layers: ImageVector by lazy {
+        vec("Layers") {
+            path(fill = null, stroke = SolidColor(Color.Black), strokeLineWidth = 1.85f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(12f, 3f); lineTo(21f, 8f); lineTo(12f, 13f); lineTo(3f, 8f); close()
+                moveTo(3f, 12.5f); lineTo(12f, 17.5f); lineTo(21f, 12.5f)
+                moveTo(3f, 16.5f); lineTo(12f, 21.5f); lineTo(21f, 16.5f)
+            }
+        }
+    }
+
+    val Calendar: ImageVector by lazy {
+        vec("Calendar") {
+            path(fill = null, stroke = SolidColor(Color.Black), strokeLineWidth = 1.85f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(4f, 6f); lineTo(20f, 6f); lineTo(20f, 20f); lineTo(4f, 20f); close()
+                moveTo(8f, 3f); lineTo(8f, 6f); moveTo(16f, 3f); lineTo(16f, 6f)
+                moveTo(4f, 10f); lineTo(20f, 10f)
+            }
+        }
+    }
+
+    val Undo: ImageVector by lazy {
+        vec("Undo") {
+            path(fill = null, stroke = SolidColor(Color.Black), strokeLineWidth = 1.85f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(8f, 7f); lineTo(4f, 11f); lineTo(8f, 15f)
+                moveTo(4f, 11f); lineTo(14.5f, 11f)
+                arcToRelative(4.5f, 4.5f, 0f, false, true, 0f, 9f)
+                lineTo(12f, 20f)
+            }
+        }
+    }
 }

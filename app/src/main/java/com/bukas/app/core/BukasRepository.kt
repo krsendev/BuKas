@@ -484,6 +484,139 @@ class BukasRepository private constructor(private val dbPath: String) {
         notifyChanged()
     }
 
+    // ---- Installments (Cicilan & PayLater) ----
+
+    suspend fun getInstallmentsSummary(
+        todayEpochDay: Long = LocalDate.now().toEpochDay(),
+        year: Int = LocalDate.now().year,
+        month: Int = LocalDate.now().monthValue,
+        providerFilter: String? = null
+    ): InstallmentsSummaryDto {
+        val payload = JSONObject()
+            .put("todayEpochDay", todayEpochDay)
+            .put("year", year)
+            .put("month", month)
+            .put("providerFilter", providerFilter ?: JSONObject.NULL)
+        return parseInstallmentsSummary(callRaw("get_installments_summary", payload).getJSONObject("data"))
+    }
+
+    suspend fun getInstallmentDetail(
+        id: String,
+        todayEpochDay: Long = LocalDate.now().toEpochDay()
+    ): InstallmentPlanDto {
+        val payload = JSONObject()
+            .put("id", id)
+            .put("todayEpochDay", todayEpochDay)
+        return parseInstallmentPlan(callRaw("get_installment_detail", payload).getJSONObject("data"))
+    }
+
+    suspend fun createInstallment(
+        providerId: String,
+        providerName: String,
+        title: String,
+        totalAmount: Long,
+        monthlyAmount: Long,
+        tenorMonths: Int,
+        dueDayOfMonth: Int,
+        firstUnpaidYear: Int,
+        firstUnpaidMonth: Int,
+        alreadyPaidCount: Int = 0,
+        note: String = ""
+    ): String {
+        val obj = callRaw(
+            "create_installment",
+            JSONObject()
+                .put("providerId", providerId)
+                .put("providerName", providerName)
+                .put("title", title)
+                .put("totalAmount", totalAmount)
+                .put("monthlyAmount", monthlyAmount)
+                .put("tenorMonths", tenorMonths)
+                .put("dueDayOfMonth", dueDayOfMonth)
+                .put("firstUnpaidYear", firstUnpaidYear)
+                .put("firstUnpaidMonth", firstUnpaidMonth)
+                .put("alreadyPaidCount", alreadyPaidCount)
+                .put("note", note)
+        ).getJSONObject("data")
+        notifyChanged()
+        return obj.getString("id")
+    }
+
+    suspend fun updateInstallment(
+        id: String,
+        providerId: String,
+        providerName: String,
+        title: String,
+        dueDayOfMonth: Int,
+        note: String
+    ) {
+        callRaw(
+            "update_installment",
+            JSONObject()
+                .put("id", id)
+                .put("providerId", providerId)
+                .put("providerName", providerName)
+                .put("title", title)
+                .put("dueDayOfMonth", dueDayOfMonth)
+                .put("note", note)
+        )
+        notifyChanged()
+    }
+
+    suspend fun payInstallmentTerm(
+        termId: String,
+        paidAmount: Long,
+        paidEpochDay: Long = LocalDate.now().toEpochDay(),
+        affectWallet: Boolean = true,
+        walletId: String? = null,
+        note: String = "",
+        receiptImagePath: String? = null
+    ) {
+        callRaw(
+            "pay_installment_term",
+            JSONObject()
+                .put("termId", termId)
+                .put("paidAmount", paidAmount)
+                .put("paidEpochDay", paidEpochDay)
+                .put("affectWallet", affectWallet)
+                .put("walletId", walletId ?: JSONObject.NULL)
+                .put("note", note)
+                .put("receiptImagePath", receiptImagePath ?: JSONObject.NULL)
+        )
+        notifyChanged()
+    }
+
+    suspend fun payAllInstallmentTerms(
+        installmentId: String,
+        paidEpochDay: Long = LocalDate.now().toEpochDay(),
+        affectWallet: Boolean = true,
+        walletId: String? = null,
+        note: String = "",
+        receiptImagePath: String? = null
+    ) {
+        callRaw(
+            "pay_all_installment_terms",
+            JSONObject()
+                .put("installmentId", installmentId)
+                .put("paidEpochDay", paidEpochDay)
+                .put("affectWallet", affectWallet)
+                .put("walletId", walletId ?: JSONObject.NULL)
+                .put("note", note)
+                .put("receiptImagePath", receiptImagePath ?: JSONObject.NULL)
+        )
+        notifyChanged()
+    }
+
+    suspend fun unpayInstallmentTerm(termId: String) {
+        callRaw("unpay_installment_term", JSONObject().put("termId", termId))
+        notifyChanged()
+    }
+
+    suspend fun deleteInstallment(id: String) {
+        callRaw("delete_installment", JSONObject().put("id", id))
+        notifyChanged()
+    }
+
     // ---- JSON parsers ----
 
     private fun JSONObject.optStringOrNull(key: String): String? =
@@ -669,6 +802,13 @@ class BukasRepository private constructor(private val dbPath: String) {
             recentSettledDebts = parseDebtList(o.getJSONArray("recentSettledDebts")),
             recentTransactions = parseTransactionList(o.getJSONArray("recentTransactions")),
             mutualOffsetCount = o.getLong("mutualOffsetCount"),
+            activeInstallmentCount = o.optLong("activeInstallmentCount", 0L),
+            urgentInstallmentCount = o.optLong("urgentInstallmentCount", 0L),
+            monthlyInstallmentDue = o.optLong("monthlyInstallmentDue", 0L),
+            dueBeforePaydayInstallments = o.optLong("dueBeforePaydayInstallments", 0L),
+            totalRemainingInstallments = o.optLong("totalRemainingInstallments", 0L),
+            totalOriginalInstallments = o.optLong("totalOriginalInstallments", 0L),
+            nextInstallmentDueEpochDay = if (o.has("nextInstallmentDueEpochDay")) o.optLongOrNull("nextInstallmentDueEpochDay") else null,
             nudges = buildList {
                 for (i in 0 until nudgesArr.length()) {
                     val n = nudgesArr.getJSONObject(i)
@@ -715,6 +855,126 @@ class BukasRepository private constructor(private val dbPath: String) {
                 }
             },
             transactions = parseTransactionList(o.getJSONArray("transactions"))
+        )
+    }
+
+    private fun parseInstallmentTerm(o: JSONObject) = InstallmentTermDto(
+        id = o.getString("id"),
+        installmentId = o.getString("installmentId"),
+        termNumber = o.getInt("termNumber"),
+        dueEpochDay = o.getLong("dueEpochDay"),
+        amount = o.getLong("amount"),
+        status = InstallmentTermStatus.from(o.getString("status")),
+        paidAt = o.optLongOrNull("paidAt"),
+        paidEpochDay = o.optLongOrNull("paidEpochDay"),
+        paidAmount = o.optLongOrNull("paidAmount"),
+        walletId = o.optStringOrNull("walletId"),
+        walletName = o.optStringOrNull("walletName"),
+        linkedTransactionId = o.optStringOrNull("linkedTransactionId"),
+        note = o.optString("note", ""),
+        receiptImagePath = o.optStringOrNull("receiptImagePath")
+    )
+
+    private fun parseInstallmentPlan(o: JSONObject): InstallmentPlanDto {
+        val termsArr = o.getJSONArray("terms")
+        return InstallmentPlanDto(
+            id = o.getString("id"),
+            providerId = o.getString("providerId"),
+            providerName = o.getString("providerName"),
+            title = o.getString("title"),
+            totalAmount = o.getLong("totalAmount"),
+            monthlyAmount = o.getLong("monthlyAmount"),
+            tenorMonths = o.getInt("tenorMonths"),
+            dueDayOfMonth = o.getInt("dueDayOfMonth"),
+            startYear = o.getInt("startYear"),
+            startMonth = o.getInt("startMonth"),
+            note = o.optString("note", ""),
+            status = InstallmentStatus.from(o.getString("status")),
+            createdAt = o.getLong("createdAt"),
+            completedAt = o.optLongOrNull("completedAt"),
+            paidCount = o.getInt("paidCount"),
+            remainingCount = o.getInt("remainingCount"),
+            paidAmount = o.getLong("paidAmount"),
+            remainingAmount = o.getLong("remainingAmount"),
+            nextUnpaidTermId = o.optStringOrNull("nextUnpaidTermId"),
+            nextUnpaidTermNumber = if (o.isNull("nextUnpaidTermNumber")) null else o.optInt("nextUnpaidTermNumber"),
+            nextDueEpochDay = o.optLongOrNull("nextDueEpochDay"),
+            nextDueAmount = o.optLongOrNull("nextDueAmount"),
+            overdueCount = o.getInt("overdueCount"),
+            terms = buildList {
+                for (i in 0 until termsArr.length()) add(parseInstallmentTerm(termsArr.getJSONObject(i)))
+            }
+        )
+    }
+
+    private fun parseInstallmentPlanList(arr: JSONArray) = buildList {
+        for (i in 0 until arr.length()) add(parseInstallmentPlan(arr.getJSONObject(i)))
+    }
+
+    private fun parseInstallmentsSummary(o: JSONObject): InstallmentsSummaryDto {
+        val provArr = o.getJSONArray("providers")
+        val schedArr = o.getJSONArray("monthlySchedule")
+        return InstallmentsSummaryDto(
+            year = o.getInt("year"),
+            month = o.getInt("month"),
+            totalRemainingAmount = o.getLong("totalRemainingAmount"),
+            totalOriginalAmount = o.getLong("totalOriginalAmount"),
+            totalPaidAmount = o.getLong("totalPaidAmount"),
+            dueThisMonthAmount = o.getLong("dueThisMonthAmount"),
+            overdueCount = o.getLong("overdueCount"),
+            dueSoonCount = o.getLong("dueSoonCount"),
+            activeCount = o.getLong("activeCount"),
+            completedCount = o.getLong("completedCount"),
+            providers = buildList {
+                for (i in 0 until provArr.length()) {
+                    val p = provArr.getJSONObject(i)
+                    add(
+                        InstallmentProviderSummaryDto(
+                            providerId = p.getString("providerId"),
+                            providerName = p.getString("providerName"),
+                            activeCount = p.getLong("activeCount"),
+                            dueThisMonthAmount = p.getLong("dueThisMonthAmount"),
+                            remainingAmount = p.getLong("remainingAmount"),
+                            nextDueEpochDay = p.optLongOrNull("nextDueEpochDay")
+                        )
+                    )
+                }
+            },
+            activePlans = parseInstallmentPlanList(o.getJSONArray("activePlans")),
+            completedPlans = parseInstallmentPlanList(o.getJSONArray("completedPlans")),
+            monthlySchedule = buildList {
+                for (i in 0 until schedArr.length()) {
+                    val m = schedArr.getJSONObject(i)
+                    val itemsArr = m.getJSONArray("items")
+                    add(
+                        InstallmentMonthlyScheduleDto(
+                            year = m.getInt("year"),
+                            month = m.getInt("month"),
+                            totalAmount = m.getLong("totalAmount"),
+                            termCount = m.getLong("termCount"),
+                            items = buildList {
+                                for (j in 0 until itemsArr.length()) {
+                                    val it = itemsArr.getJSONObject(j)
+                                    add(
+                                        InstallmentScheduleItemDto(
+                                            termId = it.getString("termId"),
+                                            installmentId = it.getString("installmentId"),
+                                            providerId = it.getString("providerId"),
+                                            providerName = it.getString("providerName"),
+                                            title = it.getString("title"),
+                                            termNumber = it.getInt("termNumber"),
+                                            tenorMonths = it.getInt("tenorMonths"),
+                                            dueEpochDay = it.getLong("dueEpochDay"),
+                                            amount = it.getLong("amount"),
+                                            isOverdue = it.getBoolean("isOverdue")
+                                        )
+                                    )
+                                }
+                            }
+                        )
+                    )
+                }
+            }
         )
     }
 

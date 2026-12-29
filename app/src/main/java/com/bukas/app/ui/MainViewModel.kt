@@ -19,12 +19,15 @@ data class BukasUiState(
     val loading: Boolean = true,
     val dashboard: DashboardSummaryDto = DashboardSummaryDto(),
     val cashflow: CashflowSummaryDto = CashflowSummaryDto(),
+    val installments: InstallmentsSummaryDto = InstallmentsSummaryDto(),
+    val installmentProviderFilter: String? = null,
     val mutualOffsets: List<MutualOffsetCandidateDto> = emptyList(),
     val selectedMonth: Int = LocalDate.now().monthValue,
     val selectedYear: Int = LocalDate.now().year,
     val cashflowWalletFilter: String? = null,
     val cashflowTypeFilter: String = "ALL",
     val selectedContactDetail: ContactDetailDto? = null,
+    val selectedInstallmentDetail: InstallmentPlanDto? = null,
     val groupResult: GroupSimplifyResultDto? = null,
     val snackbarMessage: String? = null
 )
@@ -55,16 +58,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     typeFilter = cur.cashflowTypeFilter
                 )
                 val offsets = repo.listMutualOffsets()
+                val instSummary = repo.getInstallmentsSummary(
+                    providerFilter = cur.installmentProviderFilter
+                )
                 val refreshedDetail = cur.selectedContactDetail?.let { prev ->
                     runCatching { repo.getContactDetail(prev.summary.id) }.getOrNull()
+                }
+                val refreshedInstDetail = cur.selectedInstallmentDetail?.let { prev ->
+                    runCatching { repo.getInstallmentDetail(prev.id) }.getOrNull()
                 }
                 _state.update {
                     it.copy(
                         loading = false,
                         dashboard = dash,
                         cashflow = cf,
+                        installments = instSummary,
                         mutualOffsets = offsets,
-                        selectedContactDetail = refreshedDetail
+                        selectedContactDetail = refreshedDetail,
+                        selectedInstallmentDetail = refreshedInstDetail
                     )
                 }
                 ReminderScheduler.scheduleDaily(
@@ -270,6 +281,156 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(selectedContactDetail = null) }
     }
 
+    fun setInstallmentProviderFilter(providerId: String?) {
+        _state.update { it.copy(installmentProviderFilter = providerId) }
+        refreshAll()
+    }
+
+    fun openInstallmentDetail(id: String) {
+        viewModelScope.launch {
+            runCatching { repo.getInstallmentDetail(id) }
+                .onSuccess { detail -> _state.update { it.copy(selectedInstallmentDetail = detail) } }
+                .onFailure { showMessage(it.message ?: "Gagal membuka cicilan") }
+        }
+    }
+
+    fun closeInstallmentDetail() {
+        _state.update { it.copy(selectedInstallmentDetail = null) }
+    }
+
+    fun createInstallment(
+        providerId: String,
+        providerName: String,
+        title: String,
+        totalAmount: Long,
+        monthlyAmount: Long,
+        tenorMonths: Int,
+        dueDayOfMonth: Int,
+        firstUnpaidYear: Int,
+        firstUnpaidMonth: Int,
+        alreadyPaidCount: Int,
+        note: String,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                repo.createInstallment(
+                    providerId = providerId,
+                    providerName = providerName,
+                    title = title,
+                    totalAmount = totalAmount,
+                    monthlyAmount = monthlyAmount,
+                    tenorMonths = tenorMonths,
+                    dueDayOfMonth = dueDayOfMonth,
+                    firstUnpaidYear = firstUnpaidYear,
+                    firstUnpaidMonth = firstUnpaidMonth,
+                    alreadyPaidCount = alreadyPaidCount,
+                    note = note
+                )
+            }.onSuccess {
+                showMessage("Cicilan disimpan")
+                onDone()
+            }.onFailure {
+                showMessage(it.message ?: "Gagal menyimpan cicilan")
+            }
+        }
+    }
+
+    fun updateInstallment(
+        id: String,
+        providerId: String,
+        providerName: String,
+        title: String,
+        dueDayOfMonth: Int,
+        note: String,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                repo.updateInstallment(id, providerId, providerName, title, dueDayOfMonth, note)
+            }.onSuccess {
+                showMessage("Cicilan diperbarui")
+                onDone()
+            }.onFailure {
+                showMessage(it.message ?: "Gagal memperbarui cicilan")
+            }
+        }
+    }
+
+    fun payInstallmentTerm(
+        termId: String,
+        paidAmount: Long,
+        affectWallet: Boolean,
+        walletId: String?,
+        note: String,
+        receiptPath: String?,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                repo.payInstallmentTerm(
+                    termId = termId,
+                    paidAmount = paidAmount,
+                    affectWallet = affectWallet,
+                    walletId = walletId,
+                    note = note,
+                    receiptImagePath = receiptPath
+                )
+            }.onSuccess {
+                showMessage("Pembayaran cicilan tercatat")
+                onDone()
+            }.onFailure {
+                showMessage(it.message ?: "Gagal mencatat pembayaran cicilan")
+            }
+        }
+    }
+
+    fun payAllInstallmentTerms(
+        installmentId: String,
+        affectWallet: Boolean,
+        walletId: String?,
+        note: String,
+        receiptPath: String?,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                repo.payAllInstallmentTerms(
+                    installmentId = installmentId,
+                    affectWallet = affectWallet,
+                    walletId = walletId,
+                    note = note,
+                    receiptImagePath = receiptPath
+                )
+            }.onSuccess {
+                showMessage("Semua sisa cicilan dilunasi")
+                onDone()
+            }.onFailure {
+                showMessage(it.message ?: "Gagal melunasi cicilan")
+            }
+        }
+    }
+
+    fun unpayInstallmentTerm(termId: String) {
+        viewModelScope.launch {
+            runCatching { repo.unpayInstallmentTerm(termId) }
+                .onSuccess { showMessage("Pembayaran cicilan dibatalkan") }
+                .onFailure { showMessage(it.message ?: "Gagal membatalkan pembayaran") }
+        }
+    }
+
+    fun deleteInstallment(id: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            runCatching { repo.deleteInstallment(id) }
+                .onSuccess {
+                    _state.update { it.copy(selectedInstallmentDetail = null) }
+                    showMessage("Cicilan dihapus")
+                    onDone()
+                }
+                .onFailure { showMessage(it.message ?: "Gagal menghapus cicilan") }
+        }
+    }
+
     fun updateContact(id: String, name: String, phone: String, note: String) {
         viewModelScope.launch {
             runCatching { repo.updateContact(id, name, phone, note) }
@@ -382,7 +543,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             runCatching { repo.importBackupJson(json) }
                 .onSuccess { counts ->
-                    showMessage("Restore sukses: ${counts["debts"] ?: 0} hutang, ${counts["transactions"] ?: 0} transaksi")
+                    val instCount = counts["installments"] ?: 0
+                    val extra = if (instCount > 0) ", $instCount cicilan" else ""
+                    showMessage("Restore sukses: ${counts["debts"] ?: 0} hutang, ${counts["transactions"] ?: 0} transaksi$extra")
                 }
                 .onFailure { showMessage(it.message ?: "File backup tidak valid") }
         }

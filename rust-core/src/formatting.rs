@@ -48,6 +48,20 @@ pub fn month_epoch_day_range(year: i32, month: u32) -> (i64, i64) {
     (start, end)
 }
 
+pub fn add_months_ym(year: i32, month: u32, offset: i32) -> (i32, u32) {
+    let total = year as i64 * 12 + (month.clamp(1, 12) as i64 - 1) + offset as i64;
+    let ny = total.div_euclid(12) as i32;
+    let nm = (total.rem_euclid(12) + 1) as u32;
+    (ny, nm)
+}
+
+pub fn due_epoch_day_for_ym(year: i32, month: u32, due_day_of_month: i32) -> i64 {
+    let clamped_month = month.clamp(1, 12);
+    let max_day = days_in_month(year, clamped_month);
+    let day = (due_day_of_month.clamp(1, 31) as u32).min(max_day);
+    ymd_to_epoch_day(year, clamped_month, day).unwrap_or(0)
+}
+
 pub fn next_payday_epoch_day(today_epoch_day: i64, payday_of_month: i32) -> i64 {
     let clamped_day = payday_of_month.clamp(1, 31) as u32;
     let today = epoch_day_to_date(today_epoch_day);

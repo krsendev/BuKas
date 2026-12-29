@@ -8,8 +8,9 @@ use uuid::Uuid;
 
 use crate::error::{BukasError, Result};
 use crate::formatting::{
-    format_rupiah, is_payday, month_epoch_day_range, next_payday_epoch_day, normalize_name,
-    pick_avatar_color, title_case_name,
+    add_months_ym, due_epoch_day_for_ym, epoch_day_to_date, format_rupiah, is_payday,
+    month_epoch_day_range, next_payday_epoch_day, normalize_name, pick_avatar_color,
+    title_case_name,
 };
 use crate::models::*;
 use crate::netting::plan_mutual_offset;
@@ -1283,11 +1284,31 @@ impl BukasDb {
         let recent_settled_debts = self.list_settled_debts(8)?;
         let recent_transactions = self.list_transactions_in_range(None, None, None, None, 6)?;
 
+        let install_summary = self.get_installments_summary(today_epoch_day, year, month, None)?;
+        let mut due_before_payday_installments = 0i64;
+        let mut next_installment_due_epoch_day: Option<i64> = None;
+        for plan in &install_summary.active_plans {
+            for t in &plan.terms {
+                if t.status == InstallmentTermStatus::Unpaid {
+                    if t.due_epoch_day <= next_payday {
+                        due_before_payday_installments =
+                            due_before_payday_installments.saturating_add(t.amount);
+                    }
+                    next_installment_due_epoch_day = Some(match next_installment_due_epoch_day {
+                        None => t.due_epoch_day,
+                        Some(cur) => cur.min(t.due_epoch_day),
+                    });
+                }
+            }
+        }
+
         Ok(DashboardSummaryDto {
             total_liquid_cash,
             total_active_i_owe,
             total_active_owed_to_me,
-            safe_to_spend: total_liquid_cash.saturating_sub(total_active_i_owe),
+            safe_to_spend: total_liquid_cash
+                .saturating_sub(total_active_i_owe)
+                .saturating_sub(due_before_payday_installments),
             due_before_payday_i_owe,
             next_payday_epoch_day: next_payday,
             monthly_income,
@@ -1298,6 +1319,15 @@ impl BukasDb {
             recent_settled_debts,
             recent_transactions,
             mutual_offset_count,
+            active_installment_count: install_summary.active_count,
+            urgent_installment_count: install_summary
+                .overdue_count
+                .saturating_add(install_summary.due_soon_count),
+            monthly_installment_due: install_summary.due_this_month_amount,
+            due_before_payday_installments,
+            total_remaining_installments: install_summary.total_remaining_amount,
+            total_original_installments: install_summary.total_original_amount,
+            next_installment_due_epoch_day,
             nudges,
             settings,
             wallets,
@@ -1422,6 +1452,25 @@ impl BukasDb {
                     due_tomorrow_count += 1;
                     due_tomorrow_amount += d.remaining_amount;
                 }
+            }
+        }
+
+        // Include unpaid installment terms in reminders so PayLater/leasing bills also notify
+        let mut inst_stmt = self.conn.prepare(
+            "SELECT due_epoch_day, amount FROM installment_terms WHERE status = 'UNPAID'",
+        )?;
+        let inst_rows = inst_stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?;
+        for r in inst_rows {
+            let (due, amt) = r?;
+            if due < today_epoch_day {
+                overdue_count = overdue_count.saturating_add(1);
+                overdue_amount = overdue_amount.saturating_add(amt);
+            } else if due == today_epoch_day {
+                due_today_count = due_today_count.saturating_add(1);
+                due_today_amount = due_today_amount.saturating_add(amt);
+            } else if due == today_epoch_day + 1 {
+                due_tomorrow_count = due_tomorrow_count.saturating_add(1);
+                due_tomorrow_amount = due_tomorrow_amount.saturating_add(amt);
             }
         }
 
@@ -1610,6 +1659,65 @@ impl BukasDb {
             }
         }
 
+        let mut installments = Vec::new();
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT id, provider_id, provider_name, title, total_amount, monthly_amount,
+                        tenor_months, due_day_of_month, start_year, start_month, note, status,
+                        created_at, completed_at
+                 FROM installments",
+            )?;
+            for r in stmt.query_map([], |row| {
+                Ok(BackupInstallmentRow {
+                    id: row.get(0)?,
+                    provider_id: row.get(1)?,
+                    provider_name: row.get(2)?,
+                    title: row.get(3)?,
+                    total_amount: row.get(4)?,
+                    monthly_amount: row.get(5)?,
+                    tenor_months: row.get(6)?,
+                    due_day_of_month: row.get(7)?,
+                    start_year: row.get(8)?,
+                    start_month: row.get(9)?,
+                    note: row.get(10)?,
+                    status: row.get(11)?,
+                    created_at: row.get(12)?,
+                    completed_at: row.get(13)?,
+                })
+            })? {
+                installments.push(r?);
+            }
+        }
+
+        let mut installment_terms = Vec::new();
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT id, installment_id, term_number, due_epoch_day, amount, status,
+                        paid_at, paid_epoch_day, paid_amount, wallet_id, linked_transaction_id,
+                        note, receipt_image_path
+                 FROM installment_terms",
+            )?;
+            for r in stmt.query_map([], |row| {
+                Ok(BackupInstallmentTermRow {
+                    id: row.get(0)?,
+                    installment_id: row.get(1)?,
+                    term_number: row.get(2)?,
+                    due_epoch_day: row.get(3)?,
+                    amount: row.get(4)?,
+                    status: row.get(5)?,
+                    paid_at: row.get(6)?,
+                    paid_epoch_day: row.get(7)?,
+                    paid_amount: row.get(8)?,
+                    wallet_id: row.get(9)?,
+                    linked_transaction_id: row.get(10)?,
+                    note: row.get(11)?,
+                    receipt_image_path: row.get(12)?,
+                })
+            })? {
+                installment_terms.push(r?);
+            }
+        }
+
         let payload = BackupPayload {
             app: "BuKas".to_string(),
             schema_version: schema::CURRENT_SCHEMA_VERSION,
@@ -1620,6 +1728,8 @@ impl BukasDb {
             debts,
             payments,
             transactions,
+            installments,
+            installment_terms,
         };
         Ok(serde_json::to_string_pretty(&payload)?)
     }
@@ -1651,6 +1761,8 @@ impl BukasDb {
             || payload.debts.len() > MAX_BACKUP_ROWS_PER_TABLE
             || payload.payments.len() > MAX_BACKUP_ROWS_PER_TABLE
             || payload.transactions.len() > MAX_BACKUP_ROWS_PER_TABLE
+            || payload.installments.len() > MAX_BACKUP_ROWS_PER_TABLE
+            || payload.installment_terms.len() > MAX_BACKUP_ROWS_PER_TABLE
         {
             return Err(BukasError::Validation(
                 "Jumlah baris pada file backup melebihi batas aman".to_string(),
@@ -1658,6 +1770,8 @@ impl BukasDb {
         }
 
         let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM installment_terms", [])?;
+        tx.execute("DELETE FROM installments", [])?;
         tx.execute("DELETE FROM transactions", [])?;
         tx.execute("DELETE FROM payment_records", [])?;
         tx.execute("DELETE FROM debts", [])?;
@@ -1713,6 +1827,37 @@ impl BukasDb {
                 ],
             )?;
         }
+        for inst in &payload.installments {
+            tx.execute(
+                "INSERT INTO installments (
+                    id, provider_id, provider_name, title, total_amount, monthly_amount,
+                    tenor_months, due_day_of_month, start_year, start_month, note, status,
+                    created_at, completed_at
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                params![
+                    inst.id, inst.provider_id, inst.provider_name, inst.title,
+                    inst.total_amount, inst.monthly_amount, inst.tenor_months,
+                    inst.due_day_of_month, inst.start_year, inst.start_month,
+                    inst.note, inst.status, inst.created_at, inst.completed_at
+                ],
+            )?;
+        }
+        // Strip untrusted receipt_image_path on imported installment terms
+        for term in &payload.installment_terms {
+            tx.execute(
+                "INSERT INTO installment_terms (
+                    id, installment_id, term_number, due_epoch_day, amount, status,
+                    paid_at, paid_epoch_day, paid_amount, wallet_id, linked_transaction_id,
+                    note, receipt_image_path
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                params![
+                    term.id, term.installment_id, term.term_number, term.due_epoch_day,
+                    term.amount, term.status, term.paid_at, term.paid_epoch_day,
+                    term.paid_amount, term.wallet_id, term.linked_transaction_id,
+                    term.note, Option::<String>::None
+                ],
+            )?;
+        }
         tx.commit()?;
         let mut sanitized_settings = payload.settings.clone();
         sanitized_settings.qris_image_path = None;
@@ -1724,12 +1869,16 @@ impl BukasDb {
         counts.insert("debts".to_string(), payload.debts.len());
         counts.insert("payments".to_string(), payload.payments.len());
         counts.insert("transactions".to_string(), payload.transactions.len());
+        counts.insert("installments".to_string(), payload.installments.len());
+        counts.insert("installmentTerms".to_string(), payload.installment_terms.len());
         Ok(counts)
     }
 
     pub fn load_sample_data(&mut self, today_epoch_day: i64) -> Result<()> {
         let now = Self::now_ms();
         let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM installment_terms", [])?;
+        tx.execute("DELETE FROM installments", [])?;
         tx.execute("DELETE FROM transactions", [])?;
         tx.execute("DELETE FROM payment_records", [])?;
         tx.execute("DELETE FROM debts", [])?;
@@ -1854,7 +2003,764 @@ impl BukasDb {
             [],
         )?;
 
+        // Seed 3 realistic Indonesian installments (SPayLater, Kredivo, GoPay Later)
+        let sample_installments: [(&str, &str, &str, &str, i64, i64, i32, i32, i64); 3] = [
+            ("inst_spay", "spaylater", "SPayLater", "Headphone Sony WH-CH720N", 1_200_000, 200_000, 6, 2, today_epoch_day + 2),
+            ("inst_kredivo", "kredivo", "Kredivo", "Monitor LG 24 inch", 2_400_000, 200_000, 12, 5, today_epoch_day - 1),
+            ("inst_gpl", "gopaylater", "GoPay Later", "Tiket Kereta Pulang", 900_000, 300_000, 3, 1, today_epoch_day + 10),
+        ];
+        for (inst_id, pid, pname, title, total, monthly, tenor, paid_cnt, first_unpaid_due) in sample_installments {
+            let first_date = epoch_day_to_date(first_unpaid_due);
+            let due_day = first_date.day() as i32;
+            let (start_y, start_m) = add_months_ym(first_date.year(), first_date.month(), -paid_cnt);
+            tx.execute(
+                "INSERT INTO installments (
+                    id, provider_id, provider_name, title, total_amount, monthly_amount,
+                    tenor_months, due_day_of_month, start_year, start_month, note, status,
+                    created_at, completed_at
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, '', 'ACTIVE', ?11, NULL)",
+                params![inst_id, pid, pname, title, total, monthly, tenor, due_day, start_y, start_m, now - 86_400_000 * 30],
+            )?;
+            let base = total / tenor as i64;
+            let remainder = total - base * tenor as i64;
+            for n in 1..=tenor {
+                let offset_from_unpaid = n - (paid_cnt + 1);
+                let (ty, tm) = add_months_ym(first_date.year(), first_date.month(), offset_from_unpaid);
+                let due = if n == paid_cnt + 1 {
+                    first_unpaid_due
+                } else {
+                    due_epoch_day_for_ym(ty, tm, due_day)
+                };
+                let amt = if n == 1 { base + remainder } else { base };
+                let is_paid = n <= paid_cnt;
+                let term_id = format!("{}_t{}", inst_id, n);
+                if is_paid {
+                    tx.execute(
+                        "INSERT INTO installment_terms (
+                            id, installment_id, term_number, due_epoch_day, amount, status,
+                            paid_at, paid_epoch_day, paid_amount, wallet_id, linked_transaction_id, note, receipt_image_path
+                         ) VALUES (?1, ?2, ?3, ?4, ?5, 'PAID', ?6, ?7, ?5, 'w_bca', NULL, '', NULL)",
+                        params![term_id, inst_id, n, due, amt, now - 86_400_000 * (30 * (paid_cnt - n + 1) as i64), due],
+                    )?;
+                } else {
+                    tx.execute(
+                        "INSERT INTO installment_terms (
+                            id, installment_id, term_number, due_epoch_day, amount, status,
+                            paid_at, paid_epoch_day, paid_amount, wallet_id, linked_transaction_id, note, receipt_image_path
+                         ) VALUES (?1, ?2, ?3, ?4, ?5, 'UNPAID', NULL, NULL, NULL, NULL, NULL, '', NULL)",
+                        params![term_id, inst_id, n, due, amt],
+                    )?;
+                }
+            }
+        }
+
         tx.commit()?;
         Ok(())
+    }
+
+    // ---- Installments (Cicilan & PayLater) ----
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_installment(
+        &mut self,
+        provider_id: &str,
+        provider_name: &str,
+        title: &str,
+        total_amount: i64,
+        monthly_amount: i64,
+        tenor_months: i32,
+        due_day_of_month: i32,
+        first_unpaid_year: i32,
+        first_unpaid_month: u32,
+        already_paid_count: i32,
+        note: &str,
+    ) -> Result<String> {
+        let clean_title = title.trim();
+        if clean_title.is_empty() {
+            return Err(BukasError::Validation("Nama barang atau cicilan wajib diisi".to_string()));
+        }
+        let clean_provider = provider_name.trim();
+        if clean_provider.is_empty() {
+            return Err(BukasError::Validation("Provider cicilan wajib diisi".to_string()));
+        }
+        let clean_provider_id = if provider_id.trim().is_empty() {
+            "other".to_string()
+        } else {
+            provider_id.trim().to_lowercase()
+        };
+        if !(1..=120).contains(&tenor_months) {
+            return Err(BukasError::Validation("Tenor harus antara 1 sampai 120 bulan".to_string()));
+        }
+        if !(1..=31).contains(&due_day_of_month) {
+            return Err(BukasError::Validation("Tanggal jatuh tempo harus antara 1 sampai 31".to_string()));
+        }
+        if !(1..=12).contains(&first_unpaid_month) {
+            return Err(BukasError::Validation("Bulan tagihan tidak valid".to_string()));
+        }
+        if already_paid_count < 0 || already_paid_count >= tenor_months {
+            return Err(BukasError::Validation(
+                "Jumlah cicilan yang sudah dibayar harus kurang dari tenor".to_string(),
+            ));
+        }
+        if total_amount <= 0 || monthly_amount <= 0 {
+            return Err(BukasError::Validation("Nominal cicilan harus lebih dari 0".to_string()));
+        }
+
+        let (start_year, start_month) =
+            add_months_ym(first_unpaid_year, first_unpaid_month, -already_paid_count);
+        let id = Self::new_id();
+        let now = Self::now_ms();
+        let base = total_amount / tenor_months as i64;
+        let remainder = total_amount - base * tenor_months as i64;
+
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "INSERT INTO installments (
+                id, provider_id, provider_name, title, total_amount, monthly_amount,
+                tenor_months, due_day_of_month, start_year, start_month, note, status,
+                created_at, completed_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'ACTIVE', ?12, NULL)",
+            params![
+                id,
+                clean_provider_id,
+                clean_provider,
+                clean_title,
+                total_amount,
+                monthly_amount,
+                tenor_months,
+                due_day_of_month,
+                start_year,
+                start_month,
+                note.trim(),
+                now
+            ],
+        )?;
+
+        for n in 1..=tenor_months {
+            let (ty, tm) = add_months_ym(start_year, start_month, n - 1);
+            let due = due_epoch_day_for_ym(ty, tm, due_day_of_month);
+            let amt = if n == 1 { base + remainder } else { base };
+            let is_paid = n <= already_paid_count;
+            if is_paid {
+                tx.execute(
+                    "INSERT INTO installment_terms (
+                        id, installment_id, term_number, due_epoch_day, amount, status,
+                        paid_at, paid_epoch_day, paid_amount, wallet_id, linked_transaction_id, note, receipt_image_path
+                     ) VALUES (?1, ?2, ?3, ?4, ?5, 'PAID', ?6, ?7, ?5, NULL, NULL, 'Riwayat sebelumnya', NULL)",
+                    params![Self::new_id(), id, n, due, amt, now, due],
+                )?;
+            } else {
+                tx.execute(
+                    "INSERT INTO installment_terms (
+                        id, installment_id, term_number, due_epoch_day, amount, status,
+                        paid_at, paid_epoch_day, paid_amount, wallet_id, linked_transaction_id, note, receipt_image_path
+                     ) VALUES (?1, ?2, ?3, ?4, ?5, 'UNPAID', NULL, NULL, NULL, NULL, NULL, '', NULL)",
+                    params![Self::new_id(), id, n, due, amt],
+                )?;
+            }
+        }
+
+        tx.commit()?;
+        Ok(id)
+    }
+
+    pub fn update_installment(
+        &mut self,
+        id: &str,
+        provider_id: &str,
+        provider_name: &str,
+        title: &str,
+        due_day_of_month: i32,
+        note: &str,
+    ) -> Result<()> {
+        let clean_title = title.trim();
+        if clean_title.is_empty() {
+            return Err(BukasError::Validation("Nama barang atau cicilan wajib diisi".to_string()));
+        }
+        let clean_provider = provider_name.trim();
+        if clean_provider.is_empty() {
+            return Err(BukasError::Validation("Provider cicilan wajib diisi".to_string()));
+        }
+        if !(1..=31).contains(&due_day_of_month) {
+            return Err(BukasError::Validation("Tanggal jatuh tempo harus antara 1 sampai 31".to_string()));
+        }
+        let clean_provider_id = if provider_id.trim().is_empty() {
+            "other".to_string()
+        } else {
+            provider_id.trim().to_lowercase()
+        };
+
+        let tx = self.conn.transaction()?;
+        let row: Option<(i32, u32)> = tx
+            .query_row(
+                "SELECT start_year, start_month FROM installments WHERE id = ?1",
+                params![id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let (start_year, start_month) =
+            row.ok_or_else(|| BukasError::NotFound("Cicilan tidak ditemukan".to_string()))?;
+
+        tx.execute(
+            "UPDATE installments
+             SET provider_id = ?1, provider_name = ?2, title = ?3, due_day_of_month = ?4, note = ?5
+             WHERE id = ?6",
+            params![clean_provider_id, clean_provider, clean_title, due_day_of_month, note.trim(), id],
+        )?;
+
+        let mut unpaid_terms = Vec::new();
+        {
+            let mut stmt = tx.prepare(
+                "SELECT id, term_number FROM installment_terms
+                 WHERE installment_id = ?1 AND status = 'UNPAID'",
+            )?;
+            for r in stmt.query_map(params![id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i32>(1)?)))? {
+                unpaid_terms.push(r?);
+            }
+        }
+        for (term_id, term_num) in unpaid_terms {
+            let (ty, tm) = add_months_ym(start_year, start_month, term_num - 1);
+            let new_due = due_epoch_day_for_ym(ty, tm, due_day_of_month);
+            tx.execute(
+                "UPDATE installment_terms SET due_epoch_day = ?1 WHERE id = ?2",
+                params![new_due, term_id],
+            )?;
+        }
+
+        tx.commit()?;
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn pay_installment_term(
+        &mut self,
+        term_id: &str,
+        paid_amount: i64,
+        paid_epoch_day: i64,
+        affect_wallet: bool,
+        wallet_id: Option<&str>,
+        note: &str,
+        receipt_image_path: Option<&str>,
+    ) -> Result<()> {
+        if paid_amount <= 0 {
+            return Err(BukasError::Validation("Nominal pembayaran harus lebih dari 0".to_string()));
+        }
+        let chosen_wallet = if affect_wallet {
+            Some(match wallet_id {
+                Some(w) if !w.trim().is_empty() => w.to_string(),
+                _ => self.default_wallet_id()?,
+            })
+        } else {
+            None
+        };
+        let receipt = receipt_image_path.filter(|s| !s.trim().is_empty());
+        let now = Self::now_ms();
+
+        let tx = self.conn.transaction()?;
+        let row: Option<(String, i32, i64, String, String, String, i32)> = tx
+            .query_row(
+                "SELECT t.installment_id, t.term_number, t.due_epoch_day, t.status,
+                        i.provider_name, i.title, i.tenor_months
+                 FROM installment_terms t
+                 JOIN installments i ON i.id = t.installment_id
+                 WHERE t.id = ?1",
+                params![term_id],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                        r.get(6)?,
+                    ))
+                },
+            )
+            .optional()?;
+        let (inst_id, term_num, due_day, status_str, provider_name, title, tenor_months) =
+            row.ok_or_else(|| BukasError::NotFound("Tagihan cicilan tidak ditemukan".to_string()))?;
+
+        if status_str == "PAID" {
+            return Err(BukasError::Validation("Cicilan ini sudah dibayar".to_string()));
+        }
+
+        let linked_tx_id = if let Some(ref wid) = chosen_wallet {
+            let tx_id = Self::new_id();
+            let tx_title = format!("Cicilan {} - {} ({}/{})", provider_name, title, term_num, tenor_months);
+            tx.execute(
+                "INSERT INTO transactions (
+                    id, tx_type, amount, wallet_id, to_wallet_id, category, title, note,
+                    occurred_at, occurred_epoch_day, is_debt_related, linked_debt_id, linked_payment_id, receipt_image_path
+                 ) VALUES (?1, 'EXPENSE', ?2, ?3, NULL, 'Cicilan', ?4, ?5, ?6, ?7, 0, NULL, NULL, ?8)",
+                params![tx_id, paid_amount, wid, tx_title, note.trim(), now, paid_epoch_day, receipt],
+            )?;
+            Some(tx_id)
+        } else {
+            None
+        };
+
+        tx.execute(
+            "UPDATE installment_terms
+             SET status = 'PAID', paid_at = ?1, paid_epoch_day = ?2, paid_amount = ?3,
+                 wallet_id = ?4, linked_transaction_id = ?5, note = ?6, receipt_image_path = ?7
+             WHERE id = ?8",
+            params![now, paid_epoch_day, paid_amount, chosen_wallet, linked_tx_id, note.trim(), receipt, term_id],
+        )?;
+
+        let unpaid_left: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM installment_terms WHERE installment_id = ?1 AND status = 'UNPAID'",
+            params![inst_id],
+            |r| r.get(0),
+        )?;
+        if unpaid_left == 0 {
+            tx.execute(
+                "UPDATE installments SET status = 'COMPLETED', completed_at = ?1 WHERE id = ?2",
+                params![now, inst_id],
+            )?;
+        }
+
+        if paid_epoch_day <= due_day {
+            let current_streak: i32 = tx
+                .query_row(
+                    "SELECT value FROM app_settings WHERE key = 'on_time_streak'",
+                    [],
+                    |r| r.get::<_, String>(0),
+                )
+                .optional()?
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0);
+            tx.execute(
+                "INSERT INTO app_settings (key, value) VALUES ('on_time_streak', ?1)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![(current_streak + 1).to_string()],
+            )?;
+        }
+
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn pay_all_installment_terms(
+        &mut self,
+        installment_id: &str,
+        paid_epoch_day: i64,
+        affect_wallet: bool,
+        wallet_id: Option<&str>,
+        note: &str,
+        receipt_image_path: Option<&str>,
+    ) -> Result<()> {
+        let chosen_wallet = if affect_wallet {
+            Some(match wallet_id {
+                Some(w) if !w.trim().is_empty() => w.to_string(),
+                _ => self.default_wallet_id()?,
+            })
+        } else {
+            None
+        };
+        let receipt = receipt_image_path.filter(|s| !s.trim().is_empty());
+        let now = Self::now_ms();
+
+        let tx = self.conn.transaction()?;
+        let plan_row: Option<(String, String)> = tx
+            .query_row(
+                "SELECT provider_name, title FROM installments WHERE id = ?1",
+                params![installment_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let (provider_name, title) =
+            plan_row.ok_or_else(|| BukasError::NotFound("Cicilan tidak ditemukan".to_string()))?;
+
+        let mut unpaid: Vec<(String, i64)> = Vec::new();
+        {
+            let mut stmt = tx.prepare(
+                "SELECT id, amount FROM installment_terms
+                 WHERE installment_id = ?1 AND status = 'UNPAID'
+                 ORDER BY term_number ASC",
+            )?;
+            for r in stmt.query_map(params![installment_id], |r| Ok((r.get(0)?, r.get(1)?)))? {
+                unpaid.push(r?);
+            }
+        }
+        if unpaid.is_empty() {
+            return Err(BukasError::Validation("Semua cicilan sudah lunas".to_string()));
+        }
+
+        let total_unpaid: i64 = unpaid.iter().fold(0i64, |acc, (_, a)| acc.saturating_add(*a));
+        let linked_tx_id = if let Some(ref wid) = chosen_wallet {
+            let tx_id = Self::new_id();
+            let tx_title = format!("Pelunasan {} - {}", provider_name, title);
+            tx.execute(
+                "INSERT INTO transactions (
+                    id, tx_type, amount, wallet_id, to_wallet_id, category, title, note,
+                    occurred_at, occurred_epoch_day, is_debt_related, linked_debt_id, linked_payment_id, receipt_image_path
+                 ) VALUES (?1, 'EXPENSE', ?2, ?3, NULL, 'Cicilan', ?4, ?5, ?6, ?7, 0, NULL, NULL, ?8)",
+                params![tx_id, total_unpaid, wid, tx_title, note.trim(), now, paid_epoch_day, receipt],
+            )?;
+            Some(tx_id)
+        } else {
+            None
+        };
+
+        for (idx, (term_id, amt)) in unpaid.iter().enumerate() {
+            let term_tx = if idx == 0 { linked_tx_id.as_deref() } else { None };
+            tx.execute(
+                "UPDATE installment_terms
+                 SET status = 'PAID', paid_at = ?1, paid_epoch_day = ?2, paid_amount = ?3,
+                     wallet_id = ?4, linked_transaction_id = ?5, note = ?6, receipt_image_path = ?7
+                 WHERE id = ?8",
+                params![now, paid_epoch_day, amt, chosen_wallet, term_tx, note.trim(), receipt, term_id],
+            )?;
+        }
+
+        tx.execute(
+            "UPDATE installments SET status = 'COMPLETED', completed_at = ?1 WHERE id = ?2",
+            params![now, installment_id],
+        )?;
+
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn unpay_installment_term(&mut self, term_id: &str) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        let row: Option<(String, String, Option<String>)> = tx
+            .query_row(
+                "SELECT installment_id, status, linked_transaction_id FROM installment_terms WHERE id = ?1",
+                params![term_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        let (inst_id, status_str, linked_tx_id) =
+            row.ok_or_else(|| BukasError::NotFound("Tagihan cicilan tidak ditemukan".to_string()))?;
+
+        if status_str != "PAID" {
+            return Err(BukasError::Validation("Cicilan ini belum dibayar".to_string()));
+        }
+
+        tx.execute(
+            "UPDATE installment_terms
+             SET status = 'UNPAID', paid_at = NULL, paid_epoch_day = NULL, paid_amount = NULL,
+                 wallet_id = NULL, linked_transaction_id = NULL, note = '', receipt_image_path = NULL
+             WHERE id = ?1",
+            params![term_id],
+        )?;
+
+        if let Some(tx_id) = linked_tx_id {
+            tx.execute("DELETE FROM transactions WHERE id = ?1", params![tx_id])?;
+        }
+
+        tx.execute(
+            "UPDATE installments SET status = 'ACTIVE', completed_at = NULL WHERE id = ?1",
+            params![inst_id],
+        )?;
+
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn delete_installment(&self, id: &str) -> Result<()> {
+        let changed = self.conn.execute("DELETE FROM installments WHERE id = ?1", params![id])?;
+        if changed == 0 {
+            return Err(BukasError::NotFound("Cicilan tidak ditemukan".to_string()));
+        }
+        Ok(())
+    }
+
+    fn fetch_installment_plans(&self, today_epoch_day: i64, filter_id: Option<&str>) -> Result<Vec<InstallmentPlanDto>> {
+        let sql = if filter_id.is_some() {
+            "SELECT id, provider_id, provider_name, title, total_amount, monthly_amount,
+                    tenor_months, due_day_of_month, start_year, start_month, note, status,
+                    created_at, completed_at
+             FROM installments WHERE id = ?1"
+        } else {
+            "SELECT id, provider_id, provider_name, title, total_amount, monthly_amount,
+                    tenor_months, due_day_of_month, start_year, start_month, note, status,
+                    created_at, completed_at
+             FROM installments ORDER BY created_at DESC"
+        };
+
+        let mut stmt = self.conn.prepare(sql)?;
+        let raw_plans: Vec<(String, String, String, String, i64, i64, i32, i32, i32, u32, String, String, i64, Option<i64>)> =
+            if let Some(id) = filter_id {
+                stmt.query_map(params![id], |r| {
+                    Ok((
+                        r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?,
+                        r.get(6)?, r.get(7)?, r.get(8)?, r.get(9)?, r.get(10)?, r.get(11)?,
+                        r.get(12)?, r.get(13)?,
+                    ))
+                })?.collect::<std::result::Result<Vec<_>, _>>()?
+            } else {
+                stmt.query_map([], |r| {
+                    Ok((
+                        r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?,
+                        r.get(6)?, r.get(7)?, r.get(8)?, r.get(9)?, r.get(10)?, r.get(11)?,
+                        r.get(12)?, r.get(13)?,
+                    ))
+                })?.collect::<std::result::Result<Vec<_>, _>>()?
+            };
+
+        let mut term_stmt = self.conn.prepare(
+            "SELECT t.id, t.installment_id, t.term_number, t.due_epoch_day, t.amount, t.status,
+                    t.paid_at, t.paid_epoch_day, t.paid_amount, t.wallet_id, w.name,
+                    t.linked_transaction_id, t.note, t.receipt_image_path
+             FROM installment_terms t
+             LEFT JOIN wallets w ON w.id = t.wallet_id
+             WHERE t.installment_id = ?1
+             ORDER BY t.term_number ASC",
+        )?;
+
+        let mut out = Vec::with_capacity(raw_plans.len());
+        for (id, provider_id, provider_name, title, total_amount, monthly_amount, tenor_months, due_day, start_y, start_m, note, status_str, created_at, completed_at) in raw_plans {
+            let terms: Vec<InstallmentTermDto> = term_stmt
+                .query_map(params![id], |r| {
+                    let st: String = r.get(5)?;
+                    Ok(InstallmentTermDto {
+                        id: r.get(0)?,
+                        installment_id: r.get(1)?,
+                        term_number: r.get(2)?,
+                        due_epoch_day: r.get(3)?,
+                        amount: r.get(4)?,
+                        status: InstallmentTermStatus::from_str(&st),
+                        paid_at: r.get(6)?,
+                        paid_epoch_day: r.get(7)?,
+                        paid_amount: r.get(8)?,
+                        wallet_id: r.get(9)?,
+                        wallet_name: r.get(10)?,
+                        linked_transaction_id: r.get(11)?,
+                        note: r.get(12)?,
+                        receipt_image_path: r.get(13)?,
+                    })
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+
+            let mut paid_count = 0i32;
+            let mut remaining_count = 0i32;
+            let mut paid_amount = 0i64;
+            let mut remaining_amount = 0i64;
+            let mut next_unpaid_term_id = None;
+            let mut next_unpaid_term_number = None;
+            let mut next_due_epoch_day = None;
+            let mut next_due_amount = None;
+            let mut overdue_count = 0i32;
+
+            for t in &terms {
+                if t.status == InstallmentTermStatus::Paid {
+                    paid_count += 1;
+                    paid_amount = paid_amount.saturating_add(t.amount);
+                } else {
+                    remaining_count += 1;
+                    remaining_amount = remaining_amount.saturating_add(t.amount);
+                    if t.due_epoch_day < today_epoch_day {
+                        overdue_count += 1;
+                    }
+                    if next_unpaid_term_id.is_none() {
+                        next_unpaid_term_id = Some(t.id.clone());
+                        next_unpaid_term_number = Some(t.term_number);
+                        next_due_epoch_day = Some(t.due_epoch_day);
+                        next_due_amount = Some(t.amount);
+                    }
+                }
+            }
+
+            let status = if remaining_count == 0 {
+                InstallmentStatus::Completed
+            } else {
+                InstallmentStatus::from_str(&status_str)
+            };
+
+            out.push(InstallmentPlanDto {
+                id,
+                provider_id,
+                provider_name,
+                title,
+                total_amount,
+                monthly_amount,
+                tenor_months,
+                due_day_of_month: due_day,
+                start_year: start_y,
+                start_month: start_m,
+                note,
+                status,
+                created_at,
+                completed_at,
+                paid_count,
+                remaining_count,
+                paid_amount,
+                remaining_amount,
+                next_unpaid_term_id,
+                next_unpaid_term_number,
+                next_due_epoch_day,
+                next_due_amount,
+                overdue_count,
+                terms,
+            });
+        }
+        Ok(out)
+    }
+
+    pub fn get_installment_detail(&self, id: &str, today_epoch_day: i64) -> Result<InstallmentPlanDto> {
+        self.fetch_installment_plans(today_epoch_day, Some(id))?
+            .into_iter()
+            .next()
+            .ok_or_else(|| BukasError::NotFound("Cicilan tidak ditemukan".to_string()))
+    }
+
+    pub fn get_installments_summary(
+        &self,
+        today_epoch_day: i64,
+        year: i32,
+        month: u32,
+        provider_filter: Option<&str>,
+    ) -> Result<InstallmentsSummaryDto> {
+        let all_plans = self.fetch_installment_plans(today_epoch_day, None)?;
+        let (_m_start, m_end) = month_epoch_day_range(year, month);
+        let filter_clean = provider_filter
+            .map(|s| s.trim().to_lowercase())
+            .filter(|s| !s.is_empty());
+
+        let mut total_remaining_amount = 0i64;
+        let mut total_original_amount = 0i64;
+        let mut total_paid_amount = 0i64;
+        let mut due_this_month_amount = 0i64;
+        let mut overdue_count = 0i64;
+        let mut due_soon_count = 0i64;
+
+        let mut provider_map: BTreeMap<String, InstallmentProviderSummaryDto> = BTreeMap::new();
+        let mut active_all = Vec::new();
+        let mut completed_all = Vec::new();
+        let mut schedule_map: BTreeMap<(i32, u32), Vec<InstallmentScheduleItemDto>> = BTreeMap::new();
+
+        for plan in all_plans {
+            if plan.status == InstallmentStatus::Active {
+                total_remaining_amount = total_remaining_amount.saturating_add(plan.remaining_amount);
+                total_original_amount = total_original_amount.saturating_add(plan.total_amount);
+                total_paid_amount = total_paid_amount.saturating_add(plan.paid_amount);
+
+                let entry = provider_map
+                    .entry(plan.provider_id.clone())
+                    .or_insert_with(|| InstallmentProviderSummaryDto {
+                        provider_id: plan.provider_id.clone(),
+                        provider_name: plan.provider_name.clone(),
+                        active_count: 0,
+                        due_this_month_amount: 0,
+                        remaining_amount: 0,
+                        next_due_epoch_day: None,
+                    });
+                entry.active_count += 1;
+                entry.remaining_amount = entry.remaining_amount.saturating_add(plan.remaining_amount);
+
+                for t in &plan.terms {
+                    if t.status == InstallmentTermStatus::Unpaid {
+                        if t.due_epoch_day <= m_end {
+                            due_this_month_amount = due_this_month_amount.saturating_add(t.amount);
+                            entry.due_this_month_amount =
+                                entry.due_this_month_amount.saturating_add(t.amount);
+                        }
+                        if t.due_epoch_day < today_epoch_day {
+                            overdue_count += 1;
+                        } else if t.due_epoch_day <= today_epoch_day + 3 {
+                            due_soon_count += 1;
+                        }
+                        entry.next_due_epoch_day = Some(match entry.next_due_epoch_day {
+                            None => t.due_epoch_day,
+                            Some(cur) => cur.min(t.due_epoch_day),
+                        });
+
+                        let include_in_schedule = filter_clean
+                            .as_deref()
+                            .map(|pf| plan.provider_id == pf)
+                            .unwrap_or(true);
+                        if include_in_schedule {
+                            let d = epoch_day_to_date(t.due_epoch_day);
+                            schedule_map
+                                .entry((d.year(), d.month()))
+                                .or_default()
+                                .push(InstallmentScheduleItemDto {
+                                    term_id: t.id.clone(),
+                                    installment_id: plan.id.clone(),
+                                    provider_id: plan.provider_id.clone(),
+                                    provider_name: plan.provider_name.clone(),
+                                    title: plan.title.clone(),
+                                    term_number: t.term_number,
+                                    tenor_months: plan.tenor_months,
+                                    due_epoch_day: t.due_epoch_day,
+                                    amount: t.amount,
+                                    is_overdue: t.due_epoch_day < today_epoch_day,
+                                });
+                        }
+                    }
+                }
+                active_all.push(plan);
+            } else {
+                completed_all.push(plan);
+            }
+        }
+
+        let active_count = active_all.len() as i64;
+        let completed_count = completed_all.len() as i64;
+
+        let mut providers: Vec<InstallmentProviderSummaryDto> = provider_map.into_values().collect();
+        providers.sort_by(|a, b| {
+            b.due_this_month_amount
+                .cmp(&a.due_this_month_amount)
+                .then(b.remaining_amount.cmp(&a.remaining_amount))
+                .then(a.provider_name.cmp(&b.provider_name))
+        });
+
+        let mut active_plans: Vec<InstallmentPlanDto> = active_all
+            .into_iter()
+            .filter(|p| filter_clean.as_deref().map(|pf| p.provider_id == pf).unwrap_or(true))
+            .collect();
+        active_plans.sort_by(|a, b| {
+            a.next_due_epoch_day
+                .unwrap_or(i64::MAX)
+                .cmp(&b.next_due_epoch_day.unwrap_or(i64::MAX))
+                .then(b.remaining_amount.cmp(&a.remaining_amount))
+        });
+
+        let mut completed_plans: Vec<InstallmentPlanDto> = completed_all
+            .into_iter()
+            .filter(|p| filter_clean.as_deref().map(|pf| p.provider_id == pf).unwrap_or(true))
+            .collect();
+        completed_plans.sort_by(|a, b| b.completed_at.unwrap_or(0).cmp(&a.completed_at.unwrap_or(0)));
+
+        let monthly_schedule: Vec<InstallmentMonthlyScheduleDto> = schedule_map
+            .into_iter()
+            .map(|((y, m), mut items)| {
+                items.sort_by(|a, b| {
+                    a.due_epoch_day
+                        .cmp(&b.due_epoch_day)
+                        .then(a.provider_name.cmp(&b.provider_name))
+                });
+                let total_amount = items.iter().fold(0i64, |acc, i| acc.saturating_add(i.amount));
+                let term_count = items.len() as i64;
+                InstallmentMonthlyScheduleDto {
+                    year: y,
+                    month: m,
+                    total_amount,
+                    term_count,
+                    items,
+                }
+            })
+            .collect();
+
+        Ok(InstallmentsSummaryDto {
+            year,
+            month,
+            total_remaining_amount,
+            total_original_amount,
+            total_paid_amount,
+            due_this_month_amount,
+            overdue_count,
+            due_soon_count,
+            active_count,
+            completed_count,
+            providers,
+            active_plans,
+            completed_plans,
+            monthly_schedule,
+        })
     }
 }

@@ -2,7 +2,7 @@ use rusqlite::Connection;
 
 use crate::error::Result;
 
-pub const CURRENT_SCHEMA_VERSION: i32 = 1;
+pub const CURRENT_SCHEMA_VERSION: i32 = 2;
 
 pub fn migrate(conn: &Connection) -> Result<()> {
     conn.execute_batch(
@@ -102,6 +102,55 @@ pub fn migrate(conn: &Connection) -> Result<()> {
             CREATE INDEX IF NOT EXISTS idx_tx_wallet ON transactions(wallet_id);
 
             PRAGMA user_version = 1;
+            ",
+        )?;
+    }
+
+    if user_version < 2 {
+        conn.execute_batch(
+            "
+            CREATE TABLE IF NOT EXISTS installments (
+                id TEXT PRIMARY KEY NOT NULL,
+                provider_id TEXT NOT NULL,
+                provider_name TEXT NOT NULL,
+                title TEXT NOT NULL,
+                total_amount INTEGER NOT NULL CHECK(total_amount > 0),
+                monthly_amount INTEGER NOT NULL CHECK(monthly_amount > 0),
+                tenor_months INTEGER NOT NULL CHECK(tenor_months BETWEEN 1 AND 120),
+                due_day_of_month INTEGER NOT NULL CHECK(due_day_of_month BETWEEN 1 AND 31),
+                start_year INTEGER NOT NULL,
+                start_month INTEGER NOT NULL CHECK(start_month BETWEEN 1 AND 12),
+                note TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL CHECK(status IN ('ACTIVE', 'COMPLETED')) DEFAULT 'ACTIVE',
+                created_at INTEGER NOT NULL,
+                completed_at INTEGER
+            );
+
+            CREATE TABLE IF NOT EXISTS installment_terms (
+                id TEXT PRIMARY KEY NOT NULL,
+                installment_id TEXT NOT NULL,
+                term_number INTEGER NOT NULL CHECK(term_number >= 1),
+                due_epoch_day INTEGER NOT NULL,
+                amount INTEGER NOT NULL CHECK(amount > 0),
+                status TEXT NOT NULL CHECK(status IN ('UNPAID', 'PAID')) DEFAULT 'UNPAID',
+                paid_at INTEGER,
+                paid_epoch_day INTEGER,
+                paid_amount INTEGER,
+                wallet_id TEXT,
+                linked_transaction_id TEXT,
+                note TEXT NOT NULL DEFAULT '',
+                receipt_image_path TEXT,
+                UNIQUE(installment_id, term_number),
+                FOREIGN KEY(installment_id) REFERENCES installments(id) ON DELETE CASCADE,
+                FOREIGN KEY(wallet_id) REFERENCES wallets(id) ON DELETE SET NULL,
+                FOREIGN KEY(linked_transaction_id) REFERENCES transactions(id) ON DELETE SET NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_installments_status ON installments(status);
+            CREATE INDEX IF NOT EXISTS idx_installment_terms_plan ON installment_terms(installment_id, term_number);
+            CREATE INDEX IF NOT EXISTS idx_installment_terms_due ON installment_terms(status, due_epoch_day);
+
+            PRAGMA user_version = 2;
             ",
         )?;
     }

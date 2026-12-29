@@ -123,6 +123,52 @@ impl PaymentMethod {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum InstallmentStatus {
+    Active,
+    Completed,
+}
+
+impl InstallmentStatus {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            InstallmentStatus::Active => "ACTIVE",
+            InstallmentStatus::Completed => "COMPLETED",
+        }
+    }
+
+    pub fn from_str(s: &str) -> Self {
+        match s.trim().to_uppercase().as_str() {
+            "COMPLETED" => InstallmentStatus::Completed,
+            _ => InstallmentStatus::Active,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum InstallmentTermStatus {
+    Unpaid,
+    Paid,
+}
+
+impl InstallmentTermStatus {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            InstallmentTermStatus::Unpaid => "UNPAID",
+            InstallmentTermStatus::Paid => "PAID",
+        }
+    }
+
+    pub fn from_str(s: &str) -> Self {
+        match s.trim().to_uppercase().as_str() {
+            "PAID" => InstallmentTermStatus::Paid,
+            _ => InstallmentTermStatus::Unpaid,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum QuickIntent {
     Expense,
     Income,
@@ -313,10 +359,120 @@ pub struct DashboardSummaryDto {
     pub recent_settled_debts: Vec<DebtDto>,
     pub recent_transactions: Vec<TransactionDto>,
     pub mutual_offset_count: i64,
+    pub active_installment_count: i64,
+    pub urgent_installment_count: i64,
+    pub monthly_installment_due: i64,
+    pub due_before_payday_installments: i64,
+    pub total_remaining_installments: i64,
+    pub total_original_installments: i64,
+    pub next_installment_due_epoch_day: Option<i64>,
     pub nudges: Vec<SmartNudgeDto>,
     pub settings: AppSettingsDto,
     pub wallets: Vec<WalletDto>,
     pub contacts: Vec<ContactSummaryDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallmentTermDto {
+    pub id: String,
+    pub installment_id: String,
+    pub term_number: i32,
+    pub due_epoch_day: i64,
+    pub amount: i64,
+    pub status: InstallmentTermStatus,
+    pub paid_at: Option<i64>,
+    pub paid_epoch_day: Option<i64>,
+    pub paid_amount: Option<i64>,
+    pub wallet_id: Option<String>,
+    pub wallet_name: Option<String>,
+    pub linked_transaction_id: Option<String>,
+    pub note: String,
+    pub receipt_image_path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallmentPlanDto {
+    pub id: String,
+    pub provider_id: String,
+    pub provider_name: String,
+    pub title: String,
+    pub total_amount: i64,
+    pub monthly_amount: i64,
+    pub tenor_months: i32,
+    pub due_day_of_month: i32,
+    pub start_year: i32,
+    pub start_month: u32,
+    pub note: String,
+    pub status: InstallmentStatus,
+    pub created_at: i64,
+    pub completed_at: Option<i64>,
+    pub paid_count: i32,
+    pub remaining_count: i32,
+    pub paid_amount: i64,
+    pub remaining_amount: i64,
+    pub next_unpaid_term_id: Option<String>,
+    pub next_unpaid_term_number: Option<i32>,
+    pub next_due_epoch_day: Option<i64>,
+    pub next_due_amount: Option<i64>,
+    pub overdue_count: i32,
+    pub terms: Vec<InstallmentTermDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallmentProviderSummaryDto {
+    pub provider_id: String,
+    pub provider_name: String,
+    pub active_count: i64,
+    pub due_this_month_amount: i64,
+    pub remaining_amount: i64,
+    pub next_due_epoch_day: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallmentScheduleItemDto {
+    pub term_id: String,
+    pub installment_id: String,
+    pub provider_id: String,
+    pub provider_name: String,
+    pub title: String,
+    pub term_number: i32,
+    pub tenor_months: i32,
+    pub due_epoch_day: i64,
+    pub amount: i64,
+    pub is_overdue: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallmentMonthlyScheduleDto {
+    pub year: i32,
+    pub month: u32,
+    pub total_amount: i64,
+    pub term_count: i64,
+    pub items: Vec<InstallmentScheduleItemDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallmentsSummaryDto {
+    pub year: i32,
+    pub month: u32,
+    pub total_remaining_amount: i64,
+    pub total_original_amount: i64,
+    pub total_paid_amount: i64,
+    pub due_this_month_amount: i64,
+    pub overdue_count: i64,
+    pub due_soon_count: i64,
+    pub active_count: i64,
+    pub completed_count: i64,
+    pub providers: Vec<InstallmentProviderSummaryDto>,
+    pub active_plans: Vec<InstallmentPlanDto>,
+    pub completed_plans: Vec<InstallmentPlanDto>,
+    pub monthly_schedule: Vec<InstallmentMonthlyScheduleDto>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -557,6 +713,43 @@ pub struct BackupTransactionRow {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct BackupInstallmentRow {
+    pub id: String,
+    pub provider_id: String,
+    pub provider_name: String,
+    pub title: String,
+    pub total_amount: i64,
+    pub monthly_amount: i64,
+    pub tenor_months: i32,
+    pub due_day_of_month: i32,
+    pub start_year: i32,
+    pub start_month: u32,
+    pub note: String,
+    pub status: String,
+    pub created_at: i64,
+    pub completed_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupInstallmentTermRow {
+    pub id: String,
+    pub installment_id: String,
+    pub term_number: i32,
+    pub due_epoch_day: i64,
+    pub amount: i64,
+    pub status: String,
+    pub paid_at: Option<i64>,
+    pub paid_epoch_day: Option<i64>,
+    pub paid_amount: Option<i64>,
+    pub wallet_id: Option<String>,
+    pub linked_transaction_id: Option<String>,
+    pub note: String,
+    pub receipt_image_path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BackupPayload {
     pub app: String,
     pub schema_version: i32,
@@ -567,4 +760,8 @@ pub struct BackupPayload {
     pub debts: Vec<BackupDebtRow>,
     pub payments: Vec<BackupPaymentRow>,
     pub transactions: Vec<BackupTransactionRow>,
+    #[serde(default)]
+    pub installments: Vec<BackupInstallmentRow>,
+    #[serde(default)]
+    pub installment_terms: Vec<BackupInstallmentTermRow>,
 }

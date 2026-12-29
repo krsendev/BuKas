@@ -47,6 +47,24 @@ enum class PaymentMethod(val raw: String, val label: String) {
     }
 }
 
+enum class InstallmentStatus(val raw: String) {
+    ACTIVE("ACTIVE"),
+    COMPLETED("COMPLETED");
+
+    companion object {
+        fun from(raw: String): InstallmentStatus = entries.find { it.raw.equals(raw, ignoreCase = true) } ?: ACTIVE
+    }
+}
+
+enum class InstallmentTermStatus(val raw: String) {
+    UNPAID("UNPAID"),
+    PAID("PAID");
+
+    companion object {
+        fun from(raw: String): InstallmentTermStatus = entries.find { it.raw.equals(raw, ignoreCase = true) } ?: UNPAID
+    }
+}
+
 enum class QuickIntent(val raw: String, val label: String) {
     EXPENSE("EXPENSE", "Pengeluaran"),
     INCOME("INCOME", "Pemasukan"),
@@ -206,10 +224,108 @@ data class DashboardSummaryDto(
     val recentSettledDebts: List<DebtDto> = emptyList(),
     val recentTransactions: List<TransactionDto> = emptyList(),
     val mutualOffsetCount: Long = 0L,
+    val activeInstallmentCount: Long = 0L,
+    val urgentInstallmentCount: Long = 0L,
+    val monthlyInstallmentDue: Long = 0L,
+    val dueBeforePaydayInstallments: Long = 0L,
+    val totalRemainingInstallments: Long = 0L,
+    val totalOriginalInstallments: Long = 0L,
+    val nextInstallmentDueEpochDay: Long? = null,
     val nudges: List<SmartNudgeDto> = emptyList(),
     val settings: AppSettingsDto = AppSettingsDto(),
     val wallets: List<WalletDto> = emptyList(),
     val contacts: List<ContactSummaryDto> = emptyList()
+)
+
+data class InstallmentTermDto(
+    val id: String,
+    val installmentId: String,
+    val termNumber: Int,
+    val dueEpochDay: Long,
+    val amount: Long,
+    val status: InstallmentTermStatus,
+    val paidAt: Long?,
+    val paidEpochDay: Long?,
+    val paidAmount: Long?,
+    val walletId: String?,
+    val walletName: String?,
+    val linkedTransactionId: String?,
+    val note: String,
+    val receiptImagePath: String?
+)
+
+data class InstallmentPlanDto(
+    val id: String,
+    val providerId: String,
+    val providerName: String,
+    val title: String,
+    val totalAmount: Long,
+    val monthlyAmount: Long,
+    val tenorMonths: Int,
+    val dueDayOfMonth: Int,
+    val startYear: Int,
+    val startMonth: Int,
+    val note: String,
+    val status: InstallmentStatus,
+    val createdAt: Long,
+    val completedAt: Long?,
+    val paidCount: Int,
+    val remainingCount: Int,
+    val paidAmount: Long,
+    val remainingAmount: Long,
+    val nextUnpaidTermId: String?,
+    val nextUnpaidTermNumber: Int?,
+    val nextDueEpochDay: Long?,
+    val nextDueAmount: Long?,
+    val overdueCount: Int,
+    val terms: List<InstallmentTermDto>
+)
+
+data class InstallmentProviderSummaryDto(
+    val providerId: String,
+    val providerName: String,
+    val activeCount: Long,
+    val dueThisMonthAmount: Long,
+    val remainingAmount: Long,
+    val nextDueEpochDay: Long?
+)
+
+data class InstallmentScheduleItemDto(
+    val termId: String,
+    val installmentId: String,
+    val providerId: String,
+    val providerName: String,
+    val title: String,
+    val termNumber: Int,
+    val tenorMonths: Int,
+    val dueEpochDay: Long,
+    val amount: Long,
+    val isOverdue: Boolean
+)
+
+data class InstallmentMonthlyScheduleDto(
+    val year: Int,
+    val month: Int,
+    val totalAmount: Long,
+    val termCount: Long,
+    val items: List<InstallmentScheduleItemDto>
+)
+
+data class InstallmentsSummaryDto(
+    val year: Int = 2026,
+    val month: Int = 12,
+    val totalRemainingAmount: Long = 0L,
+    val totalOriginalAmount: Long = 0L,
+    val totalPaidAmount: Long = 0L,
+    val dueThisMonthAmount: Long = 0L,
+    val overdueCount: Long = 0L,
+    val dueSoonCount: Long = 0L,
+    val activeCount: Long = 0L,
+    val completedCount: Long = 0L,
+    val providers: List<InstallmentProviderSummaryDto> = emptyList(),
+    val activePlans: List<InstallmentPlanDto> = emptyList(),
+    val completedPlans: List<InstallmentPlanDto> = emptyList(),
+    val monthlySchedule: List<InstallmentMonthlyScheduleDto> = emptyList()
 )
 
 data class CategoryBreakdownDto(

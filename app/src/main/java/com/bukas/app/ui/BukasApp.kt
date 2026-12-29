@@ -1,11 +1,14 @@
 package com.bukas.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bukas.app.BuildConfig
 import com.bukas.app.core.*
@@ -20,8 +23,8 @@ fun BukasApp(viewModel: MainViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    var activeTab by remember { mutableIntStateOf(0) }
-    var debtInitialSubTab by remember { mutableIntStateOf(0) }
+    var activeTab by rememberSaveable { mutableIntStateOf(0) }
+    var debtInitialSubTab by rememberSaveable { mutableIntStateOf(0) }
 
     var showQuickCapture by remember { mutableStateOf(false) }
     var quickCaptureInitialText by remember { mutableStateOf("") }
@@ -32,6 +35,11 @@ fun BukasApp(viewModel: MainViewModel) {
     var editingWallet by remember { mutableStateOf<WalletDto?>(null) }
     var showTransferDialog by remember { mutableStateOf(false) }
     var showAddAccountDialog by remember { mutableStateOf(false) }
+
+    var showInstallmentSheet by remember { mutableStateOf(false) }
+    var editingInstallment by remember { mutableStateOf<InstallmentPlanDto?>(null) }
+    data class PayInstallmentTarget(val plan: InstallmentPlanDto, val term: InstallmentTermDto?)
+    var payInstallmentTarget by remember { mutableStateOf<PayInstallmentTarget?>(null) }
 
     data class WaTarget(
         val contactName: String,
@@ -54,11 +62,18 @@ fun BukasApp(viewModel: MainViewModel) {
         val ext = BukasThemeDefaults.colors
         val today = LocalDate.now().toEpochDay()
 
+        BackHandler(enabled = state.selectedContactDetail != null || state.selectedInstallmentDetail != null) {
+            when {
+                state.selectedContactDetail != null -> viewModel.closeContactDetail()
+                state.selectedInstallmentDetail != null -> viewModel.closeInstallmentDetail()
+            }
+        }
+
         Scaffold(
             snackbarHost = { SnackbarHost(snackbarHostState) },
             containerColor = MaterialTheme.colorScheme.background,
             bottomBar = {
-                if (state.selectedContactDetail == null) {
+                if (state.selectedContactDetail == null && state.selectedInstallmentDetail == null) {
                     Column {
                         HorizontalDivider(color = ext.border, thickness = 1.dp)
                         NavigationBar(
@@ -68,8 +83,9 @@ fun BukasApp(viewModel: MainViewModel) {
                             val navItems = listOf(
                                 Triple(0, "Beranda", AppIcons.Home),
                                 Triple(1, "Arus Kas", AppIcons.Wallet),
-                                Triple(2, "Hutang", AppIcons.Debt),
-                                Triple(3, "Pengaturan", AppIcons.Settings)
+                                Triple(2, "Cicilan", AppIcons.Installment),
+                                Triple(3, "Hutang", AppIcons.Debt),
+                                Triple(4, "Pengaturan", AppIcons.Settings)
                             )
                             navItems.forEach { (index, label, icon) ->
                                 val selected = activeTab == index
@@ -77,21 +93,31 @@ fun BukasApp(viewModel: MainViewModel) {
                                     selected = selected,
                                     onClick = {
                                         activeTab = index
-                                        if (index == 2) debtInitialSubTab = 0
+                                        if (index == 3) debtInitialSubTab = 0
                                     },
                                     icon = {
-                                        if (index == 2 && state.dashboard.mutualOffsetCount > 0) {
-                                            BadgedBox(badge = { Badge { Text("${state.dashboard.mutualOffsetCount}") } }) {
-                                                Icon(icon, contentDescription = label)
+                                        when {
+                                            index == 2 && state.dashboard.urgentInstallmentCount > 0 -> {
+                                                BadgedBox(badge = { Badge { Text("${state.dashboard.urgentInstallmentCount}") } }) {
+                                                    Icon(icon, contentDescription = label)
+                                                }
                                             }
-                                        } else {
-                                            Icon(icon, contentDescription = label)
+                                            index == 3 && state.dashboard.mutualOffsetCount > 0 -> {
+                                                BadgedBox(badge = { Badge { Text("${state.dashboard.mutualOffsetCount}") } }) {
+                                                    Icon(icon, contentDescription = label)
+                                                }
+                                            }
+                                            else -> Icon(icon, contentDescription = label)
                                         }
                                     },
                                     label = {
                                         Text(
                                             label,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 10.5.sp,
+                                                letterSpacing = (-0.2).sp,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                            ),
                                             maxLines = 1,
                                             softWrap = false
                                         )
@@ -116,6 +142,7 @@ fun BukasApp(viewModel: MainViewModel) {
                     .padding(innerPadding)
             ) {
                 val detail = state.selectedContactDetail
+                val instDetail = state.selectedInstallmentDetail
                 if (detail != null) {
                     ContactDetailScreen(
                         detail = detail,
@@ -154,6 +181,20 @@ fun BukasApp(viewModel: MainViewModel) {
                             }
                         }
                     )
+                } else if (instDetail != null) {
+                    InstallmentDetailScreen(
+                        plan = instDetail,
+                        blurred = state.dashboard.settings.privacyBlurEnabled,
+                        onBack = { viewModel.closeInstallmentDetail() },
+                        onEdit = {
+                            editingInstallment = instDetail
+                            showInstallmentSheet = true
+                        },
+                        onDelete = { viewModel.deleteInstallment(instDetail.id) },
+                        onPayTerm = { term -> payInstallmentTarget = PayInstallmentTarget(instDetail, term) },
+                        onPayAll = { payInstallmentTarget = PayInstallmentTarget(instDetail, null) },
+                        onUnpayTerm = { term -> viewModel.unpayInstallmentTerm(term.id) }
+                    )
                 } else {
                     when (activeTab) {
                         0 -> DashboardScreen(
@@ -184,9 +225,10 @@ fun BukasApp(viewModel: MainViewModel) {
                             },
                             onOpenNetting = {
                                 debtInitialSubTab = 2
-                                activeTab = 2
+                                activeTab = 3
                             },
                             onOpenCashflow = { activeTab = 1 },
+                            onOpenInstallments = { activeTab = 2 },
                             onLoadSampleData = if (BuildConfig.DEBUG) ({ viewModel.loadSampleData() }) else null
                         )
 
@@ -215,7 +257,30 @@ fun BukasApp(viewModel: MainViewModel) {
                             onDeleteTransaction = { viewModel.deleteTransaction(it) }
                         )
 
-                        2 -> DebtHubScreen(
+                        2 -> InstallmentsScreen(
+                            summary = state.installments,
+                            blurred = state.dashboard.settings.privacyBlurEnabled,
+                            providerFilter = state.installmentProviderFilter,
+                            onSelectProviderFilter = { viewModel.setInstallmentProviderFilter(it) },
+                            onAddInstallment = {
+                                editingInstallment = null
+                                showInstallmentSheet = true
+                            },
+                            onOpenPlan = { viewModel.openInstallmentDetail(it) },
+                            onPayNextTerm = { plan ->
+                                val next = plan.terms.firstOrNull { it.status == InstallmentTermStatus.UNPAID }
+                                if (next != null) payInstallmentTarget = PayInstallmentTarget(plan, next)
+                            },
+                            onPayScheduleItem = { sched ->
+                                val plan = state.installments.activePlans.firstOrNull { it.id == sched.installmentId }
+                                val term = plan?.terms?.firstOrNull { it.id == sched.termId }
+                                if (plan != null && term != null) {
+                                    payInstallmentTarget = PayInstallmentTarget(plan, term)
+                                }
+                            }
+                        )
+
+                        3 -> DebtHubScreen(
                             dashboard = state.dashboard,
                             mutualOffsets = state.mutualOffsets,
                             groupResult = state.groupResult,
@@ -384,6 +449,70 @@ fun BukasApp(viewModel: MainViewModel) {
                 onAdd = { acc ->
                     viewModel.updateSettings { it.copy(paymentAccounts = it.paymentAccounts + acc) }
                     showAddAccountDialog = false
+                }
+            )
+        }
+
+        if (showInstallmentSheet) {
+            AddEditInstallmentSheet(
+                existing = editingInstallment,
+                onDismiss = { showInstallmentSheet = false },
+                onCreate = { pid, pname, title, total, monthly, tenor, dueDay, firstY, firstM, paidCnt, note ->
+                    viewModel.createInstallment(
+                        providerId = pid,
+                        providerName = pname,
+                        title = title,
+                        totalAmount = total,
+                        monthlyAmount = monthly,
+                        tenorMonths = tenor,
+                        dueDayOfMonth = dueDay,
+                        firstUnpaidYear = firstY,
+                        firstUnpaidMonth = firstM,
+                        alreadyPaidCount = paidCnt,
+                        note = note,
+                        onDone = { showInstallmentSheet = false }
+                    )
+                },
+                onUpdate = { id, pid, pname, title, dueDay, note ->
+                    viewModel.updateInstallment(
+                        id = id,
+                        providerId = pid,
+                        providerName = pname,
+                        title = title,
+                        dueDayOfMonth = dueDay,
+                        note = note,
+                        onDone = { showInstallmentSheet = false }
+                    )
+                }
+            )
+        }
+
+        payInstallmentTarget?.let { target ->
+            PayInstallmentDialog(
+                plan = target.plan,
+                term = target.term,
+                wallets = state.dashboard.wallets,
+                onDismiss = { payInstallmentTarget = null },
+                onConfirmSingle = { termId, amt, affect, walletId, note, receipt ->
+                    viewModel.payInstallmentTerm(
+                        termId = termId,
+                        paidAmount = amt,
+                        affectWallet = affect,
+                        walletId = walletId,
+                        note = note,
+                        receiptPath = receipt,
+                        onDone = { payInstallmentTarget = null }
+                    )
+                },
+                onConfirmAll = { instId, affect, walletId, note, receipt ->
+                    viewModel.payAllInstallmentTerms(
+                        installmentId = instId,
+                        affectWallet = affect,
+                        walletId = walletId,
+                        note = note,
+                        receiptPath = receipt,
+                        onDone = { payInstallmentTarget = null }
+                    )
                 }
             )
         }

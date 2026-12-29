@@ -32,6 +32,7 @@ fun DashboardScreen(
     onWaDebt: (DebtDto) -> Unit,
     onOpenNetting: () -> Unit,
     onOpenCashflow: () -> Unit,
+    onOpenInstallments: () -> Unit = {},
     onLoadSampleData: (() -> Unit)? = null
 ) {
     val ext = BukasThemeDefaults.colors
@@ -52,7 +53,8 @@ fun DashboardScreen(
     val isCompletelyEmpty = dashboard.overdueDebts.isEmpty() &&
         dashboard.dueSoonDebts.isEmpty() &&
         dashboard.activeDebts.isEmpty() &&
-        dashboard.recentTransactions.isEmpty()
+        dashboard.recentTransactions.isEmpty() &&
+        dashboard.activeInstallmentCount == 0L
 
     LazyColumn(
         modifier = Modifier
@@ -153,10 +155,12 @@ fun DashboardScreen(
                         if (!blurred) {
                             val totalCash = dashboard.totalLiquidCash
                             val activeDebt = dashboard.totalActiveIOwe
+                            val dueInst = dashboard.dueBeforePaydayInstallments
                             when {
                                 totalCash > 0L -> {
                                     val debtRatio = (activeDebt.toFloat() / totalCash.toFloat()).coerceIn(0f, 1f)
-                                    val safeRatio = (1f - debtRatio).coerceIn(0f, 1f)
+                                    val instRatio = (dueInst.toFloat() / totalCash.toFloat()).coerceIn(0f, (1f - debtRatio).coerceAtLeast(0f))
+                                    val safeRatio = (1f - debtRatio - instRatio).coerceIn(0f, 1f)
                                     if (safeRatio > 0f) {
                                         Box(
                                             modifier = Modifier
@@ -165,7 +169,7 @@ fun DashboardScreen(
                                                 .background(Color.White.copy(alpha = 0.92f))
                                         )
                                     }
-                                    if (safeRatio > 0f && debtRatio > 0f) {
+                                    if (safeRatio > 0f && (debtRatio > 0f || instRatio > 0f)) {
                                         Spacer(Modifier.width(2.dp))
                                     }
                                     if (debtRatio > 0f) {
@@ -176,12 +180,23 @@ fun DashboardScreen(
                                                 .background(Color(0xFFFDE68A))
                                         )
                                     }
+                                    if (debtRatio > 0f && instRatio > 0f) {
+                                        Spacer(Modifier.width(2.dp))
+                                    }
+                                    if (instRatio > 0f) {
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(instRatio)
+                                                .fillMaxHeight()
+                                                .background(Color(0xFF93C5FD))
+                                        )
+                                    }
                                 }
-                                activeDebt > 0L -> {
+                                activeDebt > 0L || dueInst > 0L -> {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .background(Color(0xFFFDE68A))
+                                            .background(if (activeDebt > 0L) Color(0xFFFDE68A) else Color(0xFF93C5FD))
                                     )
                                 }
                             }
@@ -349,6 +364,78 @@ fun DashboardScreen(
                             }
                             if (outRatio > 0f) {
                                 Box(Modifier.weight(outRatio).fillMaxHeight().background(ext.expense.copy(alpha = 0.8f)))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Compact Cicilan shortcut card when active installments exist
+        if (dashboard.activeInstallmentCount > 0L) {
+            item {
+                val paidInst = (dashboard.totalOriginalInstallments - dashboard.totalRemainingInstallments).coerceAtLeast(0L)
+                val instProgress = if (dashboard.totalOriginalInstallments > 0L) {
+                    (paidInst.toFloat() / dashboard.totalOriginalInstallments.toFloat()).coerceIn(0f, 1f)
+                } else 0f
+                GroupedSurface {
+                    Column(modifier = Modifier.clickable(onClick = onOpenInstallments)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.Installment,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = "Cicilan",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            if (dashboard.urgentInstallmentCount > 0L) {
+                                StatusPill(
+                                    text = "${dashboard.urgentInstallmentCount} segera",
+                                    containerColor = ext.expenseSoft,
+                                    contentColor = ext.expense
+                                )
+                            } else {
+                                StatusPill(
+                                    text = "${dashboard.activeInstallmentCount}",
+                                    containerColor = ext.softBg,
+                                    contentColor = ext.mutedText
+                                )
+                            }
+                            Spacer(Modifier.weight(1f))
+                            RupiahText(
+                                amount = dashboard.monthlyInstallmentDue,
+                                blurred = blurred,
+                                compact = true,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (dashboard.urgentInstallmentCount > 0L) ext.expense else MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Icon(AppIcons.ChevronRight, contentDescription = null, tint = ext.mutedText, modifier = Modifier.size(18.dp))
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .background(ext.softBg)
+                        ) {
+                            if (!blurred && instProgress > 0f) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(instProgress)
+                                        .fillMaxHeight()
+                                        .background(MaterialTheme.colorScheme.primary)
+                                )
                             }
                         }
                     }

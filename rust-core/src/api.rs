@@ -156,6 +156,91 @@ pub enum ApiRequest {
         #[serde(rename = "todayEpochDay")]
         today_epoch_day: i64,
     },
+    GetInstallmentsSummary {
+        #[serde(rename = "todayEpochDay")]
+        today_epoch_day: i64,
+        year: i32,
+        month: u32,
+        #[serde(rename = "providerFilter")]
+        provider_filter: Option<String>,
+    },
+    GetInstallmentDetail {
+        id: String,
+        #[serde(rename = "todayEpochDay")]
+        today_epoch_day: i64,
+    },
+    CreateInstallment {
+        #[serde(rename = "providerId")]
+        provider_id: String,
+        #[serde(rename = "providerName")]
+        provider_name: String,
+        title: String,
+        #[serde(rename = "totalAmount")]
+        total_amount: i64,
+        #[serde(rename = "monthlyAmount")]
+        monthly_amount: i64,
+        #[serde(rename = "tenorMonths")]
+        tenor_months: i32,
+        #[serde(rename = "dueDayOfMonth")]
+        due_day_of_month: i32,
+        #[serde(rename = "firstUnpaidYear")]
+        first_unpaid_year: i32,
+        #[serde(rename = "firstUnpaidMonth")]
+        first_unpaid_month: u32,
+        #[serde(rename = "alreadyPaidCount", default)]
+        already_paid_count: i32,
+        #[serde(default)]
+        note: String,
+    },
+    UpdateInstallment {
+        id: String,
+        #[serde(rename = "providerId")]
+        provider_id: String,
+        #[serde(rename = "providerName")]
+        provider_name: String,
+        title: String,
+        #[serde(rename = "dueDayOfMonth")]
+        due_day_of_month: i32,
+        #[serde(default)]
+        note: String,
+    },
+    PayInstallmentTerm {
+        #[serde(rename = "termId")]
+        term_id: String,
+        #[serde(rename = "paidAmount")]
+        paid_amount: i64,
+        #[serde(rename = "paidEpochDay")]
+        paid_epoch_day: i64,
+        #[serde(rename = "affectWallet")]
+        affect_wallet: bool,
+        #[serde(rename = "walletId")]
+        wallet_id: Option<String>,
+        #[serde(default)]
+        note: String,
+        #[serde(rename = "receiptImagePath")]
+        receipt_image_path: Option<String>,
+    },
+    PayAllInstallmentTerms {
+        #[serde(rename = "installmentId")]
+        installment_id: String,
+        #[serde(rename = "paidEpochDay")]
+        paid_epoch_day: i64,
+        #[serde(rename = "affectWallet")]
+        affect_wallet: bool,
+        #[serde(rename = "walletId")]
+        wallet_id: Option<String>,
+        #[serde(default)]
+        note: String,
+        #[serde(rename = "receiptImagePath")]
+        receipt_image_path: Option<String>,
+    },
+    UnpayInstallmentTerm {
+        #[serde(rename = "termId")]
+        term_id: String,
+    },
+    DeleteInstallment {
+        id: String,
+    },
 }
 
 #[derive(Serialize)]
@@ -342,6 +427,95 @@ fn dispatch_inner(db: &mut BukasDb, req_json: &str) -> Result<String> {
         ApiRequest::LoadSampleData { today_epoch_day } => {
             db.load_sample_data(today_epoch_day)?;
             ok_json(serde_json::json!({ "loaded": true }))
+        }
+        ApiRequest::GetInstallmentsSummary { today_epoch_day, year, month, provider_filter } => {
+            ok_json(db.get_installments_summary(
+                today_epoch_day,
+                year,
+                month,
+                provider_filter.as_deref(),
+            )?)
+        }
+        ApiRequest::GetInstallmentDetail { id, today_epoch_day } => {
+            ok_json(db.get_installment_detail(&id, today_epoch_day)?)
+        }
+        ApiRequest::CreateInstallment {
+            provider_id,
+            provider_name,
+            title,
+            total_amount,
+            monthly_amount,
+            tenor_months,
+            due_day_of_month,
+            first_unpaid_year,
+            first_unpaid_month,
+            already_paid_count,
+            note,
+        } => {
+            let id = db.create_installment(
+                &provider_id,
+                &provider_name,
+                &title,
+                total_amount,
+                monthly_amount,
+                tenor_months,
+                due_day_of_month,
+                first_unpaid_year,
+                first_unpaid_month,
+                already_paid_count,
+                &note,
+            )?;
+            ok_json(serde_json::json!({ "id": id }))
+        }
+        ApiRequest::UpdateInstallment { id, provider_id, provider_name, title, due_day_of_month, note } => {
+            db.update_installment(&id, &provider_id, &provider_name, &title, due_day_of_month, &note)?;
+            ok_json(serde_json::json!({ "updated": true }))
+        }
+        ApiRequest::PayInstallmentTerm {
+            term_id,
+            paid_amount,
+            paid_epoch_day,
+            affect_wallet,
+            wallet_id,
+            note,
+            receipt_image_path,
+        } => {
+            db.pay_installment_term(
+                &term_id,
+                paid_amount,
+                paid_epoch_day,
+                affect_wallet,
+                wallet_id.as_deref(),
+                &note,
+                receipt_image_path.as_deref(),
+            )?;
+            ok_json(serde_json::json!({ "paid": true }))
+        }
+        ApiRequest::PayAllInstallmentTerms {
+            installment_id,
+            paid_epoch_day,
+            affect_wallet,
+            wallet_id,
+            note,
+            receipt_image_path,
+        } => {
+            db.pay_all_installment_terms(
+                &installment_id,
+                paid_epoch_day,
+                affect_wallet,
+                wallet_id.as_deref(),
+                &note,
+                receipt_image_path.as_deref(),
+            )?;
+            ok_json(serde_json::json!({ "paidAll": true }))
+        }
+        ApiRequest::UnpayInstallmentTerm { term_id } => {
+            db.unpay_installment_term(&term_id)?;
+            ok_json(serde_json::json!({ "reverted": true }))
+        }
+        ApiRequest::DeleteInstallment { id } => {
+            db.delete_installment(&id)?;
+            ok_json(serde_json::json!({ "deleted": true }))
         }
     };
     Ok(out)
