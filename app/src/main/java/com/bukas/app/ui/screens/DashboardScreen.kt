@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.bukas.app.core.*
 import com.bukas.app.ui.components.*
@@ -33,6 +34,9 @@ fun DashboardScreen(
     onOpenNetting: () -> Unit,
     onOpenCashflow: () -> Unit,
     onOpenInstallments: () -> Unit = {},
+    activeInstallments: List<InstallmentPlanDto> = emptyList(),
+    onOpenInstallmentDetail: (String) -> Unit = {},
+    onPayInstallment: (InstallmentPlanDto) -> Unit = {},
     onLoadSampleData: (() -> Unit)? = null
 ) {
     val ext = BukasThemeDefaults.colors
@@ -44,12 +48,18 @@ fun DashboardScreen(
         when (filter) {
             "I_OWE" -> d.direction == DebtDirection.I_OWE
             "OWED_TO_ME" -> d.direction == DebtDirection.OWED_TO_ME
+            "INSTALLMENT" -> false
             else -> true
         }
     }
     val overdue = dashboard.overdueDebts.filter(filterFn)
     val dueSoon = dashboard.dueSoonDebts.filter(filterFn)
     val active = dashboard.activeDebts.filter(filterFn)
+
+    val showInst = filter == "ALL" || filter == "INSTALLMENT"
+    val overdueInst = if (showInst) activeInstallments.filter { it.nextDueEpochDay != null && it.nextDueEpochDay < today } else emptyList()
+    val dueSoonInst = if (showInst) activeInstallments.filter { it.nextDueEpochDay != null && it.nextDueEpochDay in today..(today + 3) } else emptyList()
+    val upcomingInst = if (showInst) activeInstallments.filter { it.nextDueEpochDay == null || it.nextDueEpochDay > today + 3 } else emptyList()
     val isCompletelyEmpty = dashboard.overdueDebts.isEmpty() &&
         dashboard.dueSoonDebts.isEmpty() &&
         dashboard.activeDebts.isEmpty() &&
@@ -219,42 +229,66 @@ fun DashboardScreen(
                                         .clip(CircleShape)
                                         .background(Color(0xFFFDE68A))
                                 )
-                                Icon(
-                                    imageVector = AppIcons.ArrowUpRight,
-                                    contentDescription = null,
-                                    tint = Color(0xFFFDE68A),
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Text("Hutang", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.78f))
+                                Text("Hutang", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.78f), maxLines = 1)
                             }
                             Spacer(Modifier.height(3.dp))
                             RupiahText(
                                 amount = dashboard.totalActiveIOwe,
                                 blurred = blurred,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                compact = true,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 color = Color.White
                             )
                         }
                         Box(modifier = Modifier.width(1.dp).height(34.dp).align(Alignment.CenterVertically).background(Color.White.copy(alpha = 0.16f)))
-                        Spacer(Modifier.width(16.dp))
-                        Column(modifier = Modifier.weight(1f)) {
+                        Spacer(Modifier.width(10.dp))
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable(onClick = onOpenInstallments)
+                        ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF93C5FD))
+                                )
+                                Text("Cicilan", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.78f), maxLines = 1)
+                            }
+                            Spacer(Modifier.height(3.dp))
+                            RupiahText(
+                                amount = dashboard.dueBeforePaydayInstallments,
+                                blurred = blurred,
+                                compact = true,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = Color.White
+                            )
+                        }
+                        Box(modifier = Modifier.width(1.dp).height(34.dp).align(Alignment.CenterVertically).background(Color.White.copy(alpha = 0.16f)))
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Icon(
                                     imageVector = AppIcons.ArrowDownLeft,
                                     contentDescription = null,
                                     tint = Color(0xFFA7F3D0),
-                                    modifier = Modifier.size(13.dp)
+                                    modifier = Modifier.size(12.dp)
                                 )
-                                Text("Piutang", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.78f))
+                                Text("Piutang", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.78f), maxLines = 1)
                             }
                             Spacer(Modifier.height(3.dp))
                             RupiahText(
                                 amount = dashboard.totalActiveOwedToMe,
                                 blurred = blurred,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                compact = true,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 color = Color.White
                             )
                         }
@@ -394,9 +428,11 @@ fun DashboardScreen(
                             )
                             Spacer(Modifier.width(10.dp))
                             Text(
-                                text = "Cicilan",
+                                text = "Cicilan bulan ini",
                                 style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Spacer(Modifier.width(8.dp))
                             if (dashboard.urgentInstallmentCount > 0L) {
@@ -464,14 +500,6 @@ fun DashboardScreen(
                                 .padding(horizontal = 14.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(4.dp)
-                                    .height(28.dp)
-                                    .clip(RoundedCornerShape(50))
-                                    .background(accent)
-                            )
-                            Spacer(Modifier.width(10.dp))
                             if (contact != null) {
                                 ContactAvatar(name = contact.name, colorHex = contact.avatarColorHex, size = 30.dp)
                                 Spacer(Modifier.width(10.dp))
@@ -553,7 +581,12 @@ fun DashboardScreen(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        listOf("ALL" to "Semua", "I_OWE" to "Hutang", "OWED_TO_ME" to "Piutang").forEach { (key, label) ->
+                        listOf(
+                            "ALL" to "Semua",
+                            "I_OWE" to "Hutang",
+                            "INSTALLMENT" to "Cicilan",
+                            "OWED_TO_ME" to "Piutang"
+                        ).forEach { (key, label) ->
                             FilterChip(
                                 selected = filter == key,
                                 onClick = { filter = key },
@@ -565,52 +598,61 @@ fun DashboardScreen(
                 }
             }
 
-            if (overdue.isNotEmpty()) {
+            if (overdue.isNotEmpty() || overdueInst.isNotEmpty()) {
                 item {
-                    DebtGroupSection(
-                        heading = "Lewat tenggat (${overdue.size})",
+                    DueGroupSection(
+                        heading = "Lewat tenggat (${overdue.size + overdueInst.size})",
                         headingColor = ext.expense,
+                        installments = overdueInst,
                         debts = overdue,
                         blurred = blurred,
                         todayEpochDay = today,
                         onOpenContact = onOpenDebtContact,
                         onPayDebt = onPayDebt,
-                        onWaDebt = onWaDebt
+                        onWaDebt = onWaDebt,
+                        onOpenInstallment = onOpenInstallmentDetail,
+                        onPayInstallment = onPayInstallment
                     )
                 }
             }
 
-            if (dueSoon.isNotEmpty()) {
+            if (dueSoon.isNotEmpty() || dueSoonInst.isNotEmpty()) {
                 item {
-                    DebtGroupSection(
-                        heading = "Segera (${dueSoon.size})",
+                    DueGroupSection(
+                        heading = "Segera (${dueSoon.size + dueSoonInst.size})",
                         headingColor = ext.warning,
+                        installments = dueSoonInst,
                         debts = dueSoon,
                         blurred = blurred,
                         todayEpochDay = today,
                         onOpenContact = onOpenDebtContact,
                         onPayDebt = onPayDebt,
-                        onWaDebt = onWaDebt
+                        onWaDebt = onWaDebt,
+                        onOpenInstallment = onOpenInstallmentDetail,
+                        onPayInstallment = onPayInstallment
                     )
                 }
             }
 
-            if (active.isNotEmpty()) {
+            if (active.isNotEmpty() || upcomingInst.isNotEmpty()) {
                 item {
-                    DebtGroupSection(
-                        heading = "Aktif (${active.size})",
+                    DueGroupSection(
+                        heading = "Aktif (${active.size + upcomingInst.size})",
                         headingColor = ext.mutedText,
+                        installments = upcomingInst,
                         debts = active,
                         blurred = blurred,
                         todayEpochDay = today,
                         onOpenContact = onOpenDebtContact,
                         onPayDebt = onPayDebt,
-                        onWaDebt = onWaDebt
+                        onWaDebt = onWaDebt,
+                        onOpenInstallment = onOpenInstallmentDetail,
+                        onPayInstallment = onPayInstallment
                     )
                 }
             }
 
-            if (overdue.isEmpty() && dueSoon.isEmpty() && active.isEmpty()) {
+            if (overdue.isEmpty() && overdueInst.isEmpty() && dueSoon.isEmpty() && dueSoonInst.isEmpty() && active.isEmpty() && upcomingInst.isEmpty()) {
                 item {
                     GroupedSurface {
                         Text(
@@ -627,17 +669,22 @@ fun DashboardScreen(
 }
 
 @Composable
-private fun DebtGroupSection(
+private fun DueGroupSection(
     heading: String,
     headingColor: Color,
+    installments: List<InstallmentPlanDto>,
     debts: List<DebtDto>,
     blurred: Boolean,
     todayEpochDay: Long,
     onOpenContact: (String) -> Unit,
     onPayDebt: (DebtDto) -> Unit,
-    onWaDebt: (DebtDto) -> Unit
+    onWaDebt: (DebtDto) -> Unit,
+    onOpenInstallment: (String) -> Unit,
+    onPayInstallment: (InstallmentPlanDto) -> Unit
 ) {
     val ext = BukasThemeDefaults.colors
+    val totalCount = installments.size + debts.size
+    var rendered = 0
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = heading,
@@ -645,7 +692,20 @@ private fun DebtGroupSection(
             color = headingColor
         )
         GroupedSurface {
-            debts.forEachIndexed { idx, debt ->
+            installments.forEach { plan ->
+                DashboardInstallmentDueRow(
+                    plan = plan,
+                    blurred = blurred,
+                    todayEpochDay = todayEpochDay,
+                    onClick = { onOpenInstallment(plan.id) },
+                    onPayClick = { onPayInstallment(plan) }
+                )
+                rendered++
+                if (rendered < totalCount) {
+                    HorizontalDivider(color = ext.border, modifier = Modifier.padding(horizontal = 14.dp))
+                }
+            }
+            debts.forEach { debt ->
                 DebtListRow(
                     debt = debt,
                     blurred = blurred,
@@ -654,9 +714,92 @@ private fun DebtGroupSection(
                     onPayClick = { onPayDebt(debt) },
                     onWaClick = { onWaDebt(debt) }
                 )
-                if (idx < debts.lastIndex) {
+                rendered++
+                if (rendered < totalCount) {
                     HorizontalDivider(color = ext.border, modifier = Modifier.padding(horizontal = 14.dp))
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DashboardInstallmentDueRow(
+    plan: InstallmentPlanDto,
+    blurred: Boolean,
+    todayEpochDay: Long,
+    onClick: () -> Unit,
+    onPayClick: () -> Unit
+) {
+    val ext = BukasThemeDefaults.colors
+    val brand = InstallmentProviders.resolve(plan.providerId, plan.providerName)
+    val nextDue = plan.nextDueEpochDay
+    val isOverdue = nextDue != null && nextDue < todayEpochDay
+    val isDueSoon = nextDue != null && nextDue in todayEpochDay..(todayEpochDay + 3)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 14.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ProviderIconBadge(brand = brand, size = 40.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = plan.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${plan.providerName} ${plan.paidCount}/${plan.tenorMonths}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ext.mutedText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(horizontalAlignment = Alignment.End) {
+                RupiahText(
+                    amount = plan.nextDueAmount ?: plan.monthlyAmount,
+                    blurred = blurred,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = if (isOverdue) ext.expense else MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(Modifier.height(3.dp))
+                val (badgeLabel, badgeBg, badgeFg) = when {
+                    isOverdue -> Triple(Formatters.dueLabel(nextDue, todayEpochDay), ext.expenseSoft, ext.expense)
+                    isDueSoon -> Triple(Formatters.dueLabel(nextDue, todayEpochDay), ext.warningSoft, ext.warning)
+                    else -> Triple("Tgl ${plan.dueDayOfMonth}", ext.softBg, ext.mutedText)
+                }
+                StatusPill(badgeLabel, badgeBg, badgeFg)
+            }
+        }
+        if (plan.nextUnpaidTermNumber != null) {
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = onPayClick,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, ext.border),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                modifier = Modifier.fillMaxWidth().height(38.dp)
+            ) {
+                Icon(
+                    imageVector = AppIcons.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "Bayar ke-${plan.nextUnpaidTermNumber}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
             }
         }
     }

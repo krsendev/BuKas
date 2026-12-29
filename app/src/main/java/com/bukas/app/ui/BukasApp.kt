@@ -229,6 +229,12 @@ fun BukasApp(viewModel: MainViewModel) {
                             },
                             onOpenCashflow = { activeTab = 1 },
                             onOpenInstallments = { activeTab = 2 },
+                            activeInstallments = state.installments.activePlans,
+                            onOpenInstallmentDetail = { viewModel.openInstallmentDetail(it) },
+                            onPayInstallment = { plan ->
+                                val next = plan.terms.firstOrNull { it.status == InstallmentTermStatus.UNPAID }
+                                if (next != null) payInstallmentTarget = PayInstallmentTarget(plan, next)
+                            },
                             onLoadSampleData = if (BuildConfig.DEBUG) ({ viewModel.loadSampleData() }) else null
                         )
 
