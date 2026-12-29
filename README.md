@@ -5,22 +5,24 @@
 <h1 align="center">BuKas</h1>
 
 <p align="center">
-  Aplikasi Android offline untuk mencatat arus kas, saldo dompet, dan hutang-piutang dalam satu tempat.
+  Aplikasi Android offline untuk mencatat arus kas, saldo dompet, cicilan, dan hutang-piutang dalam satu tempat.
 </p>
 
 ## Tampilan Aplikasi
 
 <p align="center">
-  <img src="docs/assets/screen_dashboard.png" width="175" alt="Beranda BuKas" />
-  <img src="docs/assets/screen_cashflow.png" width="175" alt="Arus Kas dan Dompet" />
-  <img src="docs/assets/screen_debts.png" width="175" alt="Daftar Hutang dan Piutang" />
-  <img src="docs/assets/screen_offset.png" width="175" alt="Saling Potong Dua Arah" />
-  <img src="docs/assets/screen_wa_card.png" width="175" alt="Kartu Tagihan dan Pesan WhatsApp" />
+  <img src="docs/assets/screen_dashboard.png" width="150" alt="Beranda BuKas" />
+  <img src="docs/assets/screen_cashflow.png" width="150" alt="Arus Kas dan Dompet" />
+  <img src="docs/assets/screen_installments.png" width="150" alt="Cicilan dan PayLater" />
+  <img src="docs/assets/screen_debts.png" width="150" alt="Daftar Hutang dan Piutang" />
+  <img src="docs/assets/screen_offset.png" width="150" alt="Saling Potong Dua Arah" />
+  <img src="docs/assets/screen_wa_card.png" width="150" alt="Kartu Tagihan dan Pesan WhatsApp" />
 </p>
 
 ## Fitur Utama
 
-- **Saldo Dompet & Uang Aman (Safe-to-Spend):** Saldo Tunai, Bank, dan E-Wallet dihitung dinamis dari transaksi SQLite. Mutasi hutang dan talangan dipisahkan dari grafik pengeluaran bulanan.
+- **Saldo Dompet & Uang Aman (Safe-to-Spend):** Saldo Tunai, Bank, dan E-Wallet dihitung dinamis dari transaksi SQLite. Mutasi hutang dan talangan dipisahkan dari grafik pengeluaran bulanan, sementara cicilan yang jatuh tempo sebelum gajian ikut diperhitungkan di Uang Aman.
+- **Cicilan & PayLater Terpisah:** Menu mandiri dengan 19 provider (SPayLater, Kredivo, GoPay Later, Akulaku, Indodana, Atome, TikTok PayLater, Blibli PayLater, Home Credit, Adira Finance, FIFGROUP, BCA Finance, AEON Credit, BFI Finance, BAF, KreditPlus, WOM Finance, Kartu Kredit, dan Lainnya), kartu brand dengan filter, progress bar tenor tersegmentasi, jadwal tagihan bulanan, serta fitur bayar, lunasi semua, dan batal bayar.
 - **Kartu Brand Bank & E-Wallet Indonesia:** Pilihan tampilan kartu dan logo resmi BCA, Mandiri, BRI, BNI, BSI, SeaBank, Bank Jago, blu, Jenius, CIMB Niaga, Permata, Neobank, GoPay, DANA, OVO, ShopeePay, LinkAja, dan QRIS.
 - **Catat Cepat Bahasa Natural:** Mendukung input teks santai maupun suara seperti `ditalangin Raka 45rb sate bayar gajian`, `kopi 28rb gopay`, atau `gajian 5jt masuk bca`.
 - **Saling Potong (Auto-Netting) & Patungan Grup:** Hutang dan piutang dua arah pada kontak yang sama bisa langsung dipotong secara atomik (FIFO) tanpa mengubah saldo dompet. Tersedia juga perhitungan transfer paling sedikit untuk patungan grup.
