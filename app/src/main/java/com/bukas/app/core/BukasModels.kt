@@ -198,7 +198,8 @@ data class AppSettingsDto(
     val themeMode: String = "SYSTEM",
     val paymentAccounts: List<PaymentAccountDto> = emptyList(),
     val qrisImagePath: String? = null,
-    val onTimeStreak: Int = 0
+    val onTimeStreak: Int = 0,
+    val biometricLockEnabled: Boolean = false
 )
 
 data class SmartNudgeDto(
@@ -231,6 +232,11 @@ data class DashboardSummaryDto(
     val totalRemainingInstallments: Long = 0L,
     val totalOriginalInstallments: Long = 0L,
     val nextInstallmentDueEpochDay: Long? = null,
+    val activeRecurringCount: Long = 0L,
+    val urgentRecurringCount: Long = 0L,
+    val monthlyRecurringDue: Long = 0L,
+    val dueBeforePaydayRecurring: Long = 0L,
+    val totalMonthlyRecurring: Long = 0L,
     val nudges: List<SmartNudgeDto> = emptyList(),
     val settings: AppSettingsDto = AppSettingsDto(),
     val wallets: List<WalletDto> = emptyList(),
@@ -346,7 +352,46 @@ data class CashflowSummaryDto(
     val debtOutflow: Long = 0L,
     val wallets: List<WalletDto> = emptyList(),
     val expenseByCategory: List<CategoryBreakdownDto> = emptyList(),
+    val budgets: List<CategoryBudgetStatusDto> = emptyList(),
     val transactions: List<TransactionDto> = emptyList()
+)
+
+data class CategoryBudgetStatusDto(
+    val category: String,
+    val monthlyLimit: Long,
+    val spentAmount: Long,
+    val remainingAmount: Long,
+    val percentUsed: Double
+)
+
+data class RecurringBillDto(
+    val id: String,
+    val serviceId: String,
+    val title: String,
+    val category: String,
+    val amount: Long,
+    val dueDayOfMonth: Int,
+    val walletId: String?,
+    val walletName: String?,
+    val note: String,
+    val isActive: Boolean,
+    val createdAt: Long,
+    val dueEpochDayThisMonth: Long,
+    val isPaidThisMonth: Boolean,
+    val paidEpochDayThisMonth: Long?,
+    val paidAmountThisMonth: Long?,
+    val isOverdue: Boolean
+)
+
+data class RecurringBillsSummaryDto(
+    val year: Int = 2026,
+    val month: Int = 12,
+    val activeCount: Long = 0L,
+    val paidCountThisMonth: Long = 0L,
+    val unpaidCountThisMonth: Long = 0L,
+    val totalMonthlyAmount: Long = 0L,
+    val unpaidThisMonthAmount: Long = 0L,
+    val bills: List<RecurringBillDto> = emptyList()
 )
 
 data class ParsedQuickInputDto(

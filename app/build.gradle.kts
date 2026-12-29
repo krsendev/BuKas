@@ -95,6 +95,8 @@ dependencies {
     implementation(libs.androidx.compose.animation)
     implementation(libs.androidx.compose.material3)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.androidx.biometric)
+    implementation(libs.androidx.fragment)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)

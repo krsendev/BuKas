@@ -38,6 +38,9 @@ fun SettingsScreen(
     onAddAccountClick: () -> Unit,
     onExportJson: suspend () -> String,
     onImportJson: (String) -> Unit,
+    onToggleBiometricLock: (Boolean) -> Unit = {},
+    onExportPdf: () -> Unit = {},
+    onExportCsv: () -> Unit = {},
     onLoadSampleData: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
@@ -340,12 +343,55 @@ fun SettingsScreen(
             }
         }
 
-        // Backup & Data Contoh
+        // Keamanan (Kunci Aplikasi Biometrik)
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Backup & data", style = MaterialTheme.typography.titleMedium)
+                Text("Keamanan", style = MaterialTheme.typography.titleMedium)
+                GroupedSurface {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(AppIcons.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                            Column {
+                                Text("Kunci aplikasi", style = MaterialTheme.typography.bodyLarge)
+                                Text("Sidik jari atau PIN layar", style = MaterialTheme.typography.bodySmall, color = ext.mutedText)
+                            }
+                        }
+                        Switch(
+                            checked = settings.biometricLockEnabled,
+                            onCheckedChange = onToggleBiometricLock
+                        )
+                    }
+                }
+            }
+        }
+
+        // Backup, Laporan & Data Contoh
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Backup & laporan", style = MaterialTheme.typography.titleMedium)
                 GroupedSurface {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            Button(
+                                onClick = onExportPdf,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f).height(42.dp)
+                            ) { Text("Export PDF", fontWeight = FontWeight.SemiBold) }
+                            OutlinedButton(
+                                onClick = onExportCsv,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, ext.border),
+                                modifier = Modifier.weight(1f).height(42.dp)
+                            ) { Text("Export CSV") }
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                             OutlinedButton(
                                 onClick = { exportLauncher.launch("bukas_backup_${java.time.LocalDate.now()}.json") },

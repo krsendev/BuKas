@@ -428,6 +428,7 @@ class BukasRepository private constructor(private val dbPath: String) {
             .put("paymentAccounts", accArr)
             .put("qrisImagePath", settings.qrisImagePath ?: JSONObject.NULL)
             .put("onTimeStreak", settings.onTimeStreak)
+            .put("biometricLockEnabled", settings.biometricLockEnabled)
         val out = parseSettings(callRaw("update_settings", payload).getJSONObject("data"))
         notifyChanged()
         return out
@@ -617,6 +618,131 @@ class BukasRepository private constructor(private val dbPath: String) {
         notifyChanged()
     }
 
+    // ---- Recurring Bills & Category Budgets ----
+
+    suspend fun getRecurringBills(
+        todayEpochDay: Long = LocalDate.now().toEpochDay(),
+        year: Int = LocalDate.now().year,
+        month: Int = LocalDate.now().monthValue
+    ): RecurringBillsSummaryDto {
+        val payload = JSONObject()
+            .put("todayEpochDay", todayEpochDay)
+            .put("year", year)
+            .put("month", month)
+        return parseRecurringBillsSummary(callRaw("get_recurring_bills", payload).getJSONObject("data"))
+    }
+
+    suspend fun createRecurringBill(
+        serviceId: String,
+        title: String,
+        category: String,
+        amount: Long,
+        dueDayOfMonth: Int,
+        walletId: String?,
+        note: String = ""
+    ): String {
+        val obj = callRaw(
+            "create_recurring_bill",
+            JSONObject()
+                .put("serviceId", serviceId)
+                .put("title", title)
+                .put("category", category)
+                .put("amount", amount)
+                .put("dueDayOfMonth", dueDayOfMonth)
+                .put("walletId", walletId ?: JSONObject.NULL)
+                .put("note", note)
+        ).getJSONObject("data")
+        notifyChanged()
+        return obj.getString("id")
+    }
+
+    suspend fun updateRecurringBill(
+        id: String,
+        serviceId: String,
+        title: String,
+        category: String,
+        amount: Long,
+        dueDayOfMonth: Int,
+        walletId: String?,
+        note: String,
+        isActive: Boolean
+    ) {
+        callRaw(
+            "update_recurring_bill",
+            JSONObject()
+                .put("id", id)
+                .put("serviceId", serviceId)
+                .put("title", title)
+                .put("category", category)
+                .put("amount", amount)
+                .put("dueDayOfMonth", dueDayOfMonth)
+                .put("walletId", walletId ?: JSONObject.NULL)
+                .put("note", note)
+                .put("isActive", isActive)
+        )
+        notifyChanged()
+    }
+
+    suspend fun payRecurringBill(
+        billId: String,
+        year: Int = LocalDate.now().year,
+        month: Int = LocalDate.now().monthValue,
+        paidAmount: Long,
+        paidEpochDay: Long = LocalDate.now().toEpochDay(),
+        affectWallet: Boolean = true,
+        walletId: String? = null,
+        note: String = ""
+    ) {
+        callRaw(
+            "pay_recurring_bill",
+            JSONObject()
+                .put("billId", billId)
+                .put("year", year)
+                .put("month", month)
+                .put("paidAmount", paidAmount)
+                .put("paidEpochDay", paidEpochDay)
+                .put("affectWallet", affectWallet)
+                .put("walletId", walletId ?: JSONObject.NULL)
+                .put("note", note)
+        )
+        notifyChanged()
+    }
+
+    suspend fun unpayRecurringBill(
+        billId: String,
+        year: Int = LocalDate.now().year,
+        month: Int = LocalDate.now().monthValue
+    ) {
+        callRaw(
+            "unpay_recurring_bill",
+            JSONObject()
+                .put("billId", billId)
+                .put("year", year)
+                .put("month", month)
+        )
+        notifyChanged()
+    }
+
+    suspend fun deleteRecurringBill(id: String) {
+        callRaw("delete_recurring_bill", JSONObject().put("id", id))
+        notifyChanged()
+    }
+
+    suspend fun setCategoryBudget(category: String, monthlyLimit: Long) {
+        callRaw(
+            "set_category_budget",
+            JSONObject()
+                .put("category", category)
+                .put("monthlyLimit", monthlyLimit)
+        )
+        notifyChanged()
+    }
+
+    suspend fun deleteCategoryBudget(category: String) {
+        callRaw("delete_category_budget", JSONObject().put("category", category))
+        notifyChanged()
+    }
+
     // ---- JSON parsers ----
 
     private fun JSONObject.optStringOrNull(key: String): String? =
@@ -781,7 +907,8 @@ class BukasRepository private constructor(private val dbPath: String) {
                 }
             },
             qrisImagePath = o.optStringOrNull("qrisImagePath"),
-            onTimeStreak = o.getInt("onTimeStreak")
+            onTimeStreak = o.getInt("onTimeStreak"),
+            biometricLockEnabled = o.optBoolean("biometricLockEnabled", false)
         )
     }
 
@@ -809,6 +936,11 @@ class BukasRepository private constructor(private val dbPath: String) {
             totalRemainingInstallments = o.optLong("totalRemainingInstallments", 0L),
             totalOriginalInstallments = o.optLong("totalOriginalInstallments", 0L),
             nextInstallmentDueEpochDay = if (o.has("nextInstallmentDueEpochDay")) o.optLongOrNull("nextInstallmentDueEpochDay") else null,
+            activeRecurringCount = o.optLong("activeRecurringCount", 0L),
+            urgentRecurringCount = o.optLong("urgentRecurringCount", 0L),
+            monthlyRecurringDue = o.optLong("monthlyRecurringDue", 0L),
+            dueBeforePaydayRecurring = o.optLong("dueBeforePaydayRecurring", 0L),
+            totalMonthlyRecurring = o.optLong("totalMonthlyRecurring", 0L),
             nudges = buildList {
                 for (i in 0 until nudgesArr.length()) {
                     val n = nudgesArr.getJSONObject(i)
@@ -854,7 +986,58 @@ class BukasRepository private constructor(private val dbPath: String) {
                     )
                 }
             },
-            transactions = parseTransactionList(o.getJSONArray("transactions"))
+            transactions = parseTransactionList(o.getJSONArray("transactions")),
+            budgets = o.optJSONArray("budgets")?.let { arr ->
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val b = arr.getJSONObject(i)
+                        add(
+                            CategoryBudgetStatusDto(
+                                category = b.getString("category"),
+                                monthlyLimit = b.getLong("monthlyLimit"),
+                                spentAmount = b.getLong("spentAmount"),
+                                remainingAmount = b.getLong("remainingAmount"),
+                                percentUsed = b.getDouble("percentUsed")
+                            )
+                        )
+                    }
+                }
+            } ?: emptyList()
+        )
+    }
+
+    private fun parseRecurringBill(o: JSONObject) = RecurringBillDto(
+        id = o.getString("id"),
+        serviceId = o.getString("serviceId"),
+        title = o.getString("title"),
+        category = o.getString("category"),
+        amount = o.getLong("amount"),
+        dueDayOfMonth = o.getInt("dueDayOfMonth"),
+        walletId = o.optStringOrNull("walletId"),
+        walletName = o.optStringOrNull("walletName"),
+        note = o.optString("note", ""),
+        isActive = o.optBoolean("isActive", true),
+        createdAt = o.getLong("createdAt"),
+        dueEpochDayThisMonth = o.getLong("dueEpochDayThisMonth"),
+        isPaidThisMonth = o.getBoolean("isPaidThisMonth"),
+        paidEpochDayThisMonth = o.optLongOrNull("paidEpochDayThisMonth"),
+        paidAmountThisMonth = o.optLongOrNull("paidAmountThisMonth"),
+        isOverdue = o.optBoolean("isOverdue", false)
+    )
+
+    private fun parseRecurringBillsSummary(o: JSONObject): RecurringBillsSummaryDto {
+        val arr = o.getJSONArray("bills")
+        return RecurringBillsSummaryDto(
+            year = o.getInt("year"),
+            month = o.getInt("month"),
+            activeCount = o.getLong("activeCount"),
+            paidCountThisMonth = o.getLong("paidCountThisMonth"),
+            unpaidCountThisMonth = o.getLong("unpaidCountThisMonth"),
+            totalMonthlyAmount = o.getLong("totalMonthlyAmount"),
+            unpaidThisMonthAmount = o.getLong("unpaidThisMonthAmount"),
+            bills = buildList {
+                for (i in 0 until arr.length()) add(parseRecurringBill(arr.getJSONObject(i)))
+            }
         )
     }
 

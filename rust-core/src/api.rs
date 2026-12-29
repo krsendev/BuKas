@@ -241,6 +241,78 @@ pub enum ApiRequest {
     DeleteInstallment {
         id: String,
     },
+    GetRecurringBills {
+        #[serde(rename = "todayEpochDay")]
+        today_epoch_day: i64,
+        year: i32,
+        month: u32,
+    },
+    CreateRecurringBill {
+        #[serde(rename = "serviceId")]
+        service_id: String,
+        title: String,
+        category: String,
+        amount: i64,
+        #[serde(rename = "dueDayOfMonth")]
+        due_day_of_month: i32,
+        #[serde(rename = "walletId")]
+        wallet_id: Option<String>,
+        #[serde(default)]
+        note: String,
+    },
+    UpdateRecurringBill {
+        id: String,
+        #[serde(rename = "serviceId")]
+        service_id: String,
+        title: String,
+        category: String,
+        amount: i64,
+        #[serde(rename = "dueDayOfMonth")]
+        due_day_of_month: i32,
+        #[serde(rename = "walletId")]
+        wallet_id: Option<String>,
+        #[serde(default)]
+        note: String,
+        #[serde(rename = "isActive", default = "default_true")]
+        is_active: bool,
+    },
+    PayRecurringBill {
+        #[serde(rename = "billId")]
+        bill_id: String,
+        year: i32,
+        month: u32,
+        #[serde(rename = "paidAmount")]
+        paid_amount: i64,
+        #[serde(rename = "paidEpochDay")]
+        paid_epoch_day: i64,
+        #[serde(rename = "affectWallet")]
+        affect_wallet: bool,
+        #[serde(rename = "walletId")]
+        wallet_id: Option<String>,
+        #[serde(default)]
+        note: String,
+    },
+    UnpayRecurringBill {
+        #[serde(rename = "billId")]
+        bill_id: String,
+        year: i32,
+        month: u32,
+    },
+    DeleteRecurringBill {
+        id: String,
+    },
+    SetCategoryBudget {
+        category: String,
+        #[serde(rename = "monthlyLimit")]
+        monthly_limit: i64,
+    },
+    DeleteCategoryBudget {
+        category: String,
+    },
+}
+
+fn default_true() -> bool {
+    true
 }
 
 #[derive(Serialize)]
@@ -515,6 +587,64 @@ fn dispatch_inner(db: &mut BukasDb, req_json: &str) -> Result<String> {
         }
         ApiRequest::DeleteInstallment { id } => {
             db.delete_installment(&id)?;
+            ok_json(serde_json::json!({ "deleted": true }))
+        }
+        ApiRequest::GetRecurringBills { today_epoch_day, year, month } => {
+            ok_json(db.list_recurring_bills(today_epoch_day, year, month)?)
+        }
+        ApiRequest::CreateRecurringBill { service_id, title, category, amount, due_day_of_month, wallet_id, note } => {
+            let id = db.create_recurring_bill(
+                &service_id,
+                &title,
+                &category,
+                amount,
+                due_day_of_month,
+                wallet_id.as_deref(),
+                &note,
+            )?;
+            ok_json(serde_json::json!({ "id": id }))
+        }
+        ApiRequest::UpdateRecurringBill { id, service_id, title, category, amount, due_day_of_month, wallet_id, note, is_active } => {
+            db.update_recurring_bill(
+                &id,
+                &service_id,
+                &title,
+                &category,
+                amount,
+                due_day_of_month,
+                wallet_id.as_deref(),
+                &note,
+                is_active,
+            )?;
+            ok_json(serde_json::json!({ "updated": true }))
+        }
+        ApiRequest::PayRecurringBill { bill_id, year, month, paid_amount, paid_epoch_day, affect_wallet, wallet_id, note } => {
+            db.pay_recurring_bill(
+                &bill_id,
+                year,
+                month,
+                paid_amount,
+                paid_epoch_day,
+                affect_wallet,
+                wallet_id.as_deref(),
+                &note,
+            )?;
+            ok_json(serde_json::json!({ "paid": true }))
+        }
+        ApiRequest::UnpayRecurringBill { bill_id, year, month } => {
+            db.unpay_recurring_bill(&bill_id, year, month)?;
+            ok_json(serde_json::json!({ "reverted": true }))
+        }
+        ApiRequest::DeleteRecurringBill { id } => {
+            db.delete_recurring_bill(&id)?;
+            ok_json(serde_json::json!({ "deleted": true }))
+        }
+        ApiRequest::SetCategoryBudget { category, monthly_limit } => {
+            db.set_category_budget(&category, monthly_limit)?;
+            ok_json(serde_json::json!({ "saved": true }))
+        }
+        ApiRequest::DeleteCategoryBudget { category } => {
+            db.delete_category_budget(&category)?;
             ok_json(serde_json::json!({ "deleted": true }))
         }
     };

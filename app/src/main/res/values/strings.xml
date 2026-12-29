@@ -1,4 +1,7 @@
-<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">BuKas</string>
+    <string name="shortcut_quick_capture_short">Catat cepat</string>
+    <string name="shortcut_add_installment_short">+ Cicilan</string>
+    <string name="shortcut_affordability_short">Cek beli</string>
+    <string name="widget_bukas_desc">Uang aman, tagihan terdekat, dan catat cepat BuKas</string>
 </resources>

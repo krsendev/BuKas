@@ -1,26 +1,41 @@
 package com.bukas.app.ui
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bukas.app.BuildConfig
 import com.bukas.app.core.*
+import com.bukas.app.export.MonthlyReportExporter
 import com.bukas.app.ui.components.*
 import com.bukas.app.ui.screens.*
 import com.bukas.app.ui.theme.BukasTheme
 import com.bukas.app.ui.theme.BukasThemeDefaults
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
 @Composable
-fun BukasApp(viewModel: MainViewModel) {
+fun BukasApp(
+    viewModel: MainViewModel,
+    quickAction: String? = null,
+    onConsumeQuickAction: () -> Unit = {},
+    onRequestToggleBiometricLock: (Boolean) -> Unit = {}
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
     var activeTab by rememberSaveable { mutableIntStateOf(0) }
@@ -29,6 +44,8 @@ fun BukasApp(viewModel: MainViewModel) {
     var showQuickCapture by remember { mutableStateOf(false) }
     var quickCaptureInitialText by remember { mutableStateOf("") }
     var quickCaptureInitialIntent by remember { mutableStateOf<QuickIntent?>(null) }
+    var quickCaptureInitialAmount by remember { mutableStateOf<Long?>(null) }
+    var quickCaptureInitialTitle by remember { mutableStateOf("") }
     var payingDebt by remember { mutableStateOf<DebtDto?>(null) }
     var offsetCandidate by remember { mutableStateOf<MutualOffsetCandidateDto?>(null) }
     var showWalletDialog by remember { mutableStateOf(false) }
@@ -38,8 +55,91 @@ fun BukasApp(viewModel: MainViewModel) {
 
     var showInstallmentSheet by remember { mutableStateOf(false) }
     var editingInstallment by remember { mutableStateOf<InstallmentPlanDto?>(null) }
+    var instPrefillTitle by remember { mutableStateOf("") }
+    var instPrefillMonthly by remember { mutableStateOf<Long?>(null) }
+    var instPrefillTenor by remember { mutableStateOf<Int?>(null) }
     data class PayInstallmentTarget(val plan: InstallmentPlanDto, val term: InstallmentTermDto?)
     var payInstallmentTarget by remember { mutableStateOf<PayInstallmentTarget?>(null) }
+
+    var showRecurringSheet by remember { mutableStateOf(false) }
+    var editingRecurring by remember { mutableStateOf<RecurringBillDto?>(null) }
+    var payingRecurring by remember { mutableStateOf<RecurringBillDto?>(null) }
+
+    var showAffordabilitySheet by remember { mutableStateOf(false) }
+    var showBudgetDialog by remember { mutableStateOf(false) }
+
+    val pdfExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        MonthlyReportExporter.exportPdfToUri(
+                            context = context,
+                            uri = uri,
+                            dashboard = state.dashboard,
+                            cashflow = state.cashflow,
+                            installments = state.installments,
+                            recurring = state.recurringBills
+                        )
+                    }
+                }.onSuccess {
+                    Toast.makeText(context, "Laporan PDF berhasil disimpan", Toast.LENGTH_SHORT).show()
+                }.onFailure {
+                    Toast.makeText(context, it.message ?: "Gagal menyimpan PDF", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    val csvExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        MonthlyReportExporter.exportCsvToUri(
+                            context = context,
+                            uri = uri,
+                            cashflow = state.cashflow
+                        )
+                    }
+                }.onSuccess {
+                    Toast.makeText(context, "Laporan CSV berhasil disimpan", Toast.LENGTH_SHORT).show()
+                }.onFailure {
+                    Toast.makeText(context, it.message ?: "Gagal menyimpan CSV", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(quickAction) {
+        when (quickAction) {
+            "QUICK_CAPTURE" -> {
+                quickCaptureInitialText = ""
+                quickCaptureInitialIntent = null
+                quickCaptureInitialAmount = null
+                quickCaptureInitialTitle = ""
+                showQuickCapture = true
+                onConsumeQuickAction()
+            }
+            "ADD_INSTALLMENT" -> {
+                activeTab = 2
+                editingInstallment = null
+                instPrefillTitle = ""
+                instPrefillMonthly = null
+                instPrefillTenor = null
+                showInstallmentSheet = true
+                onConsumeQuickAction()
+            }
+            "AFFORDABILITY_CHECK" -> {
+                showAffordabilitySheet = true
+                onConsumeQuickAction()
+            }
+        }
+    }
 
     data class WaTarget(
         val contactName: String,
@@ -97,8 +197,8 @@ fun BukasApp(viewModel: MainViewModel) {
                                     },
                                     icon = {
                                         when {
-                                            index == 2 && state.dashboard.urgentInstallmentCount > 0 -> {
-                                                BadgedBox(badge = { Badge { Text("${state.dashboard.urgentInstallmentCount}") } }) {
+                                            index == 2 && (state.dashboard.urgentInstallmentCount + state.dashboard.urgentRecurringCount) > 0 -> {
+                                                BadgedBox(badge = { Badge { Text("${state.dashboard.urgentInstallmentCount + state.dashboard.urgentRecurringCount}") } }) {
                                                     Icon(icon, contentDescription = label)
                                                 }
                                             }
@@ -235,6 +335,9 @@ fun BukasApp(viewModel: MainViewModel) {
                                 val next = plan.terms.firstOrNull { it.status == InstallmentTermStatus.UNPAID }
                                 if (next != null) payInstallmentTarget = PayInstallmentTarget(plan, next)
                             },
+                            recurringBills = state.recurringBills.bills,
+                            onPayRecurring = { payingRecurring = it },
+                            onOpenAffordabilityCheck = { showAffordabilitySheet = true },
                             onLoadSampleData = if (BuildConfig.DEBUG) ({ viewModel.loadSampleData() }) else null
                         )
 
@@ -258,18 +361,31 @@ fun BukasApp(viewModel: MainViewModel) {
                             onQuickAdd = { intent ->
                                 quickCaptureInitialText = ""
                                 quickCaptureInitialIntent = intent
+                                quickCaptureInitialAmount = null
+                                quickCaptureInitialTitle = ""
                                 showQuickCapture = true
                             },
-                            onDeleteTransaction = { viewModel.deleteTransaction(it) }
+                            onDeleteTransaction = { viewModel.deleteTransaction(it) },
+                            onManageBudgets = { showBudgetDialog = true },
+                            onExportPdf = {
+                                pdfExportLauncher.launch("BuKas_${state.cashflow.year}_${String.format("%02d", state.cashflow.month)}.pdf")
+                            },
+                            onExportCsv = {
+                                csvExportLauncher.launch("BuKas_${state.cashflow.year}_${String.format("%02d", state.cashflow.month)}.csv")
+                            }
                         )
 
                         2 -> InstallmentsScreen(
                             summary = state.installments,
+                            recurring = state.recurringBills,
                             blurred = state.dashboard.settings.privacyBlurEnabled,
                             providerFilter = state.installmentProviderFilter,
                             onSelectProviderFilter = { viewModel.setInstallmentProviderFilter(it) },
                             onAddInstallment = {
                                 editingInstallment = null
+                                instPrefillTitle = ""
+                                instPrefillMonthly = null
+                                instPrefillTenor = null
                                 showInstallmentSheet = true
                             },
                             onOpenPlan = { viewModel.openInstallmentDetail(it) },
@@ -283,7 +399,18 @@ fun BukasApp(viewModel: MainViewModel) {
                                 if (plan != null && term != null) {
                                     payInstallmentTarget = PayInstallmentTarget(plan, term)
                                 }
-                            }
+                            },
+                            onAddRecurring = {
+                                editingRecurring = null
+                                showRecurringSheet = true
+                            },
+                            onEditRecurring = {
+                                editingRecurring = it
+                                showRecurringSheet = true
+                            },
+                            onPayRecurring = { payingRecurring = it },
+                            onUnpayRecurring = { viewModel.unpayRecurringBill(it.id) },
+                            onOpenAffordabilityCheck = { showAffordabilitySheet = true }
                         )
 
                         3 -> DebtHubScreen(
@@ -331,6 +458,13 @@ fun BukasApp(viewModel: MainViewModel) {
                             onAddAccountClick = { showAddAccountDialog = true },
                             onExportJson = { viewModel.exportBackupJson() },
                             onImportJson = { viewModel.importBackupJson(it) },
+                            onToggleBiometricLock = onRequestToggleBiometricLock,
+                            onExportPdf = {
+                                pdfExportLauncher.launch("BuKas_${state.cashflow.year}_${String.format("%02d", state.cashflow.month)}.pdf")
+                            },
+                            onExportCsv = {
+                                csvExportLauncher.launch("BuKas_${state.cashflow.year}_${String.format("%02d", state.cashflow.month)}.csv")
+                            },
                             onLoadSampleData = if (BuildConfig.DEBUG) ({ viewModel.loadSampleData() }) else null
                         )
                     }
@@ -342,6 +476,8 @@ fun BukasApp(viewModel: MainViewModel) {
             QuickCaptureSheet(
                 initialText = quickCaptureInitialText,
                 initialIntent = quickCaptureInitialIntent,
+                initialAmount = quickCaptureInitialAmount,
+                initialTitle = quickCaptureInitialTitle,
                 wallets = state.dashboard.wallets,
                 contacts = state.dashboard.contacts,
                 paydayOfMonth = state.dashboard.settings.paydayOfMonth,
@@ -462,6 +598,11 @@ fun BukasApp(viewModel: MainViewModel) {
         if (showInstallmentSheet) {
             AddEditInstallmentSheet(
                 existing = editingInstallment,
+                initialTitle = instPrefillTitle,
+                initialMonthlyAmount = instPrefillMonthly,
+                initialTenorMonths = instPrefillTenor,
+                monthlyIncome = state.dashboard.monthlyIncome,
+                existingMonthlyCommit = state.dashboard.dueBeforePaydayInstallments + state.dashboard.totalMonthlyRecurring,
                 onDismiss = { showInstallmentSheet = false },
                 onCreate = { pid, pname, title, total, monthly, tenor, dueDay, firstY, firstM, paidCnt, note ->
                     viewModel.createInstallment(
@@ -520,6 +661,69 @@ fun BukasApp(viewModel: MainViewModel) {
                         onDone = { payInstallmentTarget = null }
                     )
                 }
+            )
+        }
+
+        if (showRecurringSheet) {
+            AddEditRecurringBillSheet(
+                existing = editingRecurring,
+                wallets = state.dashboard.wallets,
+                onDismiss = { showRecurringSheet = false },
+                onSave = { id, sid, title, cat, amt, dueDay, walletId, note ->
+                    viewModel.saveRecurringBill(id, sid, title, cat, amt, dueDay, walletId, note) {
+                        showRecurringSheet = false
+                    }
+                },
+                onDelete = { id ->
+                    viewModel.deleteRecurringBill(id) {
+                        showRecurringSheet = false
+                    }
+                }
+            )
+        }
+
+        payingRecurring?.let { bill ->
+            PayRecurringBillDialog(
+                bill = bill,
+                wallets = state.dashboard.wallets,
+                onDismiss = { payingRecurring = null },
+                onConfirm = { amt, affect, walletId, note ->
+                    viewModel.payRecurringBill(bill.id, amt, affect, walletId, note) {
+                        payingRecurring = null
+                    }
+                }
+            )
+        }
+
+        if (showAffordabilitySheet) {
+            AffordabilityCheckSheet(
+                dashboard = state.dashboard,
+                onDismiss = { showAffordabilitySheet = false },
+                onProceedCashExpense = { title, amt ->
+                    showAffordabilitySheet = false
+                    quickCaptureInitialText = ""
+                    quickCaptureInitialIntent = QuickIntent.EXPENSE
+                    quickCaptureInitialAmount = amt
+                    quickCaptureInitialTitle = title
+                    showQuickCapture = true
+                },
+                onProceedInstallment = { title, monthlyAmt, tenor ->
+                    showAffordabilitySheet = false
+                    editingInstallment = null
+                    instPrefillTitle = title
+                    instPrefillMonthly = monthlyAmt
+                    instPrefillTenor = tenor
+                    showInstallmentSheet = true
+                }
+            )
+        }
+
+        if (showBudgetDialog) {
+            ManageBudgetsDialog(
+                budgets = state.cashflow.budgets,
+                onDismiss = { showBudgetDialog = false },
+                onSaveBudget = { cat, limit -> viewModel.setCategoryBudget(cat, limit) },
+                onDeleteBudget = { cat -> viewModel.deleteCategoryBudget(cat) }
             )
         }
     }

@@ -26,17 +26,23 @@ import java.time.LocalDate
 @Composable
 fun InstallmentsScreen(
     summary: InstallmentsSummaryDto,
+    recurring: RecurringBillsSummaryDto = RecurringBillsSummaryDto(),
     blurred: Boolean,
     providerFilter: String?,
     onSelectProviderFilter: (String?) -> Unit,
     onAddInstallment: () -> Unit,
     onOpenPlan: (String) -> Unit,
     onPayNextTerm: (InstallmentPlanDto) -> Unit,
-    onPayScheduleItem: (InstallmentScheduleItemDto) -> Unit
+    onPayScheduleItem: (InstallmentScheduleItemDto) -> Unit,
+    onAddRecurring: () -> Unit = {},
+    onEditRecurring: (RecurringBillDto) -> Unit = {},
+    onPayRecurring: (RecurringBillDto) -> Unit = {},
+    onUnpayRecurring: (RecurringBillDto) -> Unit = {},
+    onOpenAffordabilityCheck: () -> Unit = {}
 ) {
     val ext = BukasThemeDefaults.colors
     val today = LocalDate.now().toEpochDay()
-    var subTab by remember { mutableIntStateOf(0) } // 0: Aktif, 1: Jadwal, 2: Lunas
+    var subTab by remember { mutableIntStateOf(0) } // 0: Aktif, 1: Rutin, 2: Jadwal, 3: Lunas
     val activeProviderName = providerFilter?.let { pid ->
         summary.providers.firstOrNull { it.providerId == pid }?.providerName
             ?: InstallmentProviders.resolve(pid).displayName
@@ -71,21 +77,36 @@ fun InstallmentsScreen(
                         style = MaterialTheme.typography.headlineMedium,
                         color = MaterialTheme.colorScheme.onBackground
                     )
-                    if (summary.activeCount > 0L) {
+                    if (summary.activeCount + recurring.activeCount > 0L) {
                         StatusPill(
-                            text = "${summary.activeCount}",
+                            text = "${summary.activeCount + recurring.activeCount}",
                             containerColor = ext.softBg,
                             contentColor = ext.mutedText
                         )
                     }
                 }
-                Button(
-                    onClick = onAddInstallment,
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                    modifier = Modifier.height(36.dp)
-                ) {
-                    Text("+ Cicilan", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(
+                        onClick = onOpenAffordabilityCheck,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, ext.border),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        modifier = Modifier.height(36.dp)
+                    ) {
+                        Icon(AppIcons.Calculator, contentDescription = "Cek aman beli", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
+                    }
+                    Button(
+                        onClick = if (subTab == 1) onAddRecurring else onAddInstallment,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                        modifier = Modifier.height(36.dp)
+                    ) {
+                        Text(
+                            text = if (subTab == 1) "+ Rutin" else "+ Cicilan",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
         }
@@ -210,7 +231,7 @@ fun InstallmentsScreen(
             }
         }
 
-        if (summary.activeCount == 0L && summary.completedCount == 0L) {
+        if (summary.activeCount == 0L && summary.completedCount == 0L && recurring.activeCount == 0L) {
             item {
                 EmptyMascotState(
                     title = "Belum ada cicilan",
@@ -225,7 +246,7 @@ fun InstallmentsScreen(
                 )
             }
         } else {
-            // Segmented control: Aktif | Jadwal | Lunas
+            // Segmented control: Aktif | Rutin | Jadwal | Lunas
             item {
                 Row(
                     modifier = Modifier
@@ -234,12 +255,13 @@ fun InstallmentsScreen(
                         .clip(RoundedCornerShape(12.dp))
                         .background(ext.softBg)
                         .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     val tabs = listOf(
-                        0 to "Aktif (${summary.activePlans.size})",
-                        1 to "Jadwal",
-                        2 to "Lunas (${summary.completedPlans.size})"
+                        0 to "Aktif",
+                        1 to "Rutin",
+                        2 to "Jadwal",
+                        3 to "Lunas"
                     )
                     tabs.forEach { (idx, label) ->
                         val selected = subTab == idx
@@ -258,7 +280,8 @@ fun InstallmentsScreen(
                                     ),
                                     color = if (selected) MaterialTheme.colorScheme.onSurface else ext.mutedText,
                                     textAlign = TextAlign.Center,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
@@ -298,6 +321,71 @@ fun InstallmentsScreen(
                 }
 
                 1 -> {
+                    item {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            if (recurring.activeCount > 0L) {
+                                GroupedSurface {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column {
+                                            Text("Belum dibayar", style = MaterialTheme.typography.labelSmall, color = ext.mutedText)
+                                            RupiahText(
+                                                amount = recurring.unpaidThisMonthAmount,
+                                                blurred = blurred,
+                                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                                color = if (recurring.unpaidThisMonthAmount > 0L) MaterialTheme.colorScheme.onSurface else ext.income
+                                            )
+                                        }
+                                        StatusPill(
+                                            text = "${recurring.paidCountThisMonth}/${recurring.activeCount} lunas",
+                                            containerColor = ext.incomeSoft,
+                                            contentColor = ext.income
+                                        )
+                                    }
+                                }
+                            }
+                            if (recurring.bills.isEmpty()) {
+                                EmptyMascotState(
+                                    title = "Belum ada tagihan rutin",
+                                    action = {
+                                        Button(onClick = onAddRecurring, shape = RoundedCornerShape(14.dp)) {
+                                            Text("+ Rutin pertama", fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                )
+                            } else {
+                                GroupedSurface {
+                                    recurring.bills.forEachIndexed { idx, bill ->
+                                        RecurringBillRow(
+                                            bill = bill,
+                                            blurred = blurred,
+                                            todayEpochDay = today,
+                                            onClick = { onEditRecurring(bill) },
+                                            onPay = { onPayRecurring(bill) },
+                                            onUnpay = { onUnpayRecurring(bill) }
+                                        )
+                                        if (idx < recurring.bills.lastIndex) {
+                                            HorizontalDivider(
+                                                color = ext.border,
+                                                modifier = Modifier.padding(start = 62.dp, end = 14.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                2 -> {
                     if (summary.monthlySchedule.isEmpty()) {
                         item {
                             EmptyMascotState(title = "Jadwal kosong")
@@ -597,5 +685,109 @@ private fun InstallmentPlanRow(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun RecurringBillRow(
+    bill: RecurringBillDto,
+    blurred: Boolean,
+    todayEpochDay: Long,
+    onClick: () -> Unit,
+    onPay: () -> Unit,
+    onUnpay: () -> Unit
+) {
+    val ext = BukasThemeDefaults.colors
+    val dueLabel = Formatters.dueLabel(bill.dueEpochDayThisMonth, todayEpochDay)
+    val isDueSoon = !bill.isPaidThisMonth && bill.dueEpochDayThisMonth in todayEpochDay..(todayEpochDay + 3)
+    var confirmUndo by remember { mutableStateOf(false) }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RecurringServiceBadge(serviceId = bill.serviceId, size = 38.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = bill.title,
+                style = MaterialTheme.typography.titleSmall,
+                color = if (bill.isPaidThisMonth) ext.mutedText else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(2.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Tgl ${bill.dueDayOfMonth}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ext.mutedText
+                )
+                when {
+                    bill.isPaidThisMonth -> StatusPill("Lunas", ext.incomeSoft, ext.income)
+                    bill.isOverdue -> StatusPill(dueLabel, ext.expenseSoft, ext.expense)
+                    isDueSoon -> StatusPill(dueLabel, ext.warningSoft, ext.warning)
+                }
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Column(horizontalAlignment = Alignment.End) {
+            RupiahText(
+                amount = bill.paidAmountThisMonth ?: bill.amount,
+                blurred = blurred,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = when {
+                    bill.isPaidThisMonth -> ext.income
+                    bill.isOverdue -> ext.expense
+                    else -> MaterialTheme.colorScheme.onSurface
+                }
+            )
+            Spacer(Modifier.height(4.dp))
+            if (bill.isPaidThisMonth) {
+                Text(
+                    text = "Batal",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = ext.mutedText,
+                    modifier = Modifier.clickable { confirmUndo = true }
+                )
+            } else {
+                Surface(
+                    onClick = onPay,
+                    shape = RoundedCornerShape(8.dp),
+                    color = ext.incomeSoft
+                ) {
+                    Text(
+                        text = "Bayar",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = ext.income,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        }
+    }
+
+    if (confirmUndo) {
+        AlertDialog(
+            onDismissRequest = { confirmUndo = false },
+            shape = RoundedCornerShape(20.dp),
+            containerColor = ext.cardBg,
+            title = { Text("Batalkan bayar ${bill.title}?") },
+            text = { Text("Status bulan ini kembali belum dibayar dan transaksi dompet terkait akan dihapus.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmUndo = false
+                        onUnpay()
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = ext.expense)
+                ) { Text("Batalkan") }
+            },
+            dismissButton = { TextButton(onClick = { confirmUndo = false }) { Text("Tutup") } }
+        )
     }
 }

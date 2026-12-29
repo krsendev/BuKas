@@ -330,6 +330,8 @@ pub struct AppSettingsDto {
     pub payment_accounts: Vec<PaymentAccountDto>,
     pub qris_image_path: Option<String>,
     pub on_time_streak: i32,
+    #[serde(default)]
+    pub biometric_lock_enabled: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -366,6 +368,11 @@ pub struct DashboardSummaryDto {
     pub total_remaining_installments: i64,
     pub total_original_installments: i64,
     pub next_installment_due_epoch_day: Option<i64>,
+    pub active_recurring_count: i64,
+    pub urgent_recurring_count: i64,
+    pub monthly_recurring_due: i64,
+    pub due_before_payday_recurring: i64,
+    pub total_monthly_recurring: i64,
     pub nudges: Vec<SmartNudgeDto>,
     pub settings: AppSettingsDto,
     pub wallets: Vec<WalletDto>,
@@ -497,7 +504,52 @@ pub struct CashflowSummaryDto {
     pub debt_outflow: i64,
     pub wallets: Vec<WalletDto>,
     pub expense_by_category: Vec<CategoryBreakdownDto>,
+    pub budgets: Vec<CategoryBudgetStatusDto>,
     pub transactions: Vec<TransactionDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CategoryBudgetStatusDto {
+    pub category: String,
+    pub monthly_limit: i64,
+    pub spent_amount: i64,
+    pub remaining_amount: i64,
+    pub percent_used: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecurringBillDto {
+    pub id: String,
+    pub service_id: String,
+    pub title: String,
+    pub category: String,
+    pub amount: i64,
+    pub due_day_of_month: i32,
+    pub wallet_id: Option<String>,
+    pub wallet_name: Option<String>,
+    pub note: String,
+    pub is_active: bool,
+    pub created_at: i64,
+    pub due_epoch_day_this_month: i64,
+    pub is_paid_this_month: bool,
+    pub paid_epoch_day_this_month: Option<i64>,
+    pub paid_amount_this_month: Option<i64>,
+    pub is_overdue: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecurringBillsSummaryDto {
+    pub year: i32,
+    pub month: u32,
+    pub active_count: i64,
+    pub paid_count_this_month: i64,
+    pub unpaid_count_this_month: i64,
+    pub total_monthly_amount: i64,
+    pub unpaid_this_month_amount: i64,
+    pub bills: Vec<RecurringBillDto>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -750,6 +802,43 @@ pub struct BackupInstallmentTermRow {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct BackupRecurringBillRow {
+    pub id: String,
+    pub service_id: String,
+    pub title: String,
+    pub category: String,
+    pub amount: i64,
+    pub due_day_of_month: i32,
+    pub wallet_id: Option<String>,
+    pub note: String,
+    pub is_active: bool,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupRecurringBillPaymentRow {
+    pub id: String,
+    pub bill_id: String,
+    pub year: i32,
+    pub month: u32,
+    pub paid_amount: i64,
+    pub paid_at: i64,
+    pub paid_epoch_day: i64,
+    pub wallet_id: Option<String>,
+    pub linked_transaction_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupCategoryBudgetRow {
+    pub category: String,
+    pub monthly_limit: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BackupPayload {
     pub app: String,
     pub schema_version: i32,
@@ -764,4 +853,10 @@ pub struct BackupPayload {
     pub installments: Vec<BackupInstallmentRow>,
     #[serde(default)]
     pub installment_terms: Vec<BackupInstallmentTermRow>,
+    #[serde(default)]
+    pub recurring_bills: Vec<BackupRecurringBillRow>,
+    #[serde(default)]
+    pub recurring_bill_payments: Vec<BackupRecurringBillPaymentRow>,
+    #[serde(default)]
+    pub category_budgets: Vec<BackupCategoryBudgetRow>,
 }

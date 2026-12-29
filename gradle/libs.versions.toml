@@ -9,6 +9,8 @@ composeFoundation = "1.10.4"
 composeAnimation = "1.10.4"
 material3 = "1.4.0"
 coroutines = "1.9.0"
+biometric = "1.1.0"
+fragment = "1.8.6"
 junit = "4.13.2"
 
 [libraries]
@@ -25,6 +27,8 @@ androidx-compose-foundation = { group = "androidx.compose.foundation", name = "f
 androidx-compose-animation = { group = "androidx.compose.animation", name = "animation", version.ref = "composeAnimation" }
 androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3", version.ref = "material3" }
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
+androidx-biometric = { group = "androidx.biometric", name = "biometric", version.ref = "biometric" }
+androidx-fragment = { group = "androidx.fragment", name = "fragment", version.ref = "fragment" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 
 [plugins]

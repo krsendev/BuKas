@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="shortcut_quick_capture"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_quick_capture_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.bukas.app"
+            android:targetClass="com.bukas.app.MainActivity">
+            <extra android:name="com.bukas.app.QUICK_ACTION" android:value="QUICK_CAPTURE" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="shortcut_add_installment"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_add_installment_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.bukas.app"
+            android:targetClass="com.bukas.app.MainActivity">
+            <extra android:name="com.bukas.app.QUICK_ACTION" android:value="ADD_INSTALLMENT" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="shortcut_affordability"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_affordability_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.bukas.app"
+            android:targetClass="com.bukas.app.MainActivity">
+            <extra android:name="com.bukas.app.QUICK_ACTION" android:value="AFFORDABILITY_CHECK" />
+        </intent>
+    </shortcut>
+</shortcuts>

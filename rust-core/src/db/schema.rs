@@ -2,7 +2,7 @@ use rusqlite::Connection;
 
 use crate::error::Result;
 
-pub const CURRENT_SCHEMA_VERSION: i32 = 2;
+pub const CURRENT_SCHEMA_VERSION: i32 = 3;
 
 pub fn migrate(conn: &Connection) -> Result<()> {
     conn.execute_batch(
@@ -151,6 +151,52 @@ pub fn migrate(conn: &Connection) -> Result<()> {
             CREATE INDEX IF NOT EXISTS idx_installment_terms_due ON installment_terms(status, due_epoch_day);
 
             PRAGMA user_version = 2;
+            ",
+        )?;
+    }
+
+    if user_version < 3 {
+        conn.execute_batch(
+            "
+            CREATE TABLE IF NOT EXISTS recurring_bills (
+                id TEXT PRIMARY KEY NOT NULL,
+                service_id TEXT NOT NULL,
+                title TEXT NOT NULL,
+                category TEXT NOT NULL,
+                amount INTEGER NOT NULL CHECK(amount > 0),
+                due_day_of_month INTEGER NOT NULL CHECK(due_day_of_month BETWEEN 1 AND 31),
+                wallet_id TEXT,
+                note TEXT NOT NULL DEFAULT '',
+                is_active INTEGER NOT NULL DEFAULT 1,
+                created_at INTEGER NOT NULL,
+                FOREIGN KEY(wallet_id) REFERENCES wallets(id) ON DELETE SET NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS recurring_bill_payments (
+                id TEXT PRIMARY KEY NOT NULL,
+                bill_id TEXT NOT NULL,
+                year INTEGER NOT NULL,
+                month INTEGER NOT NULL CHECK(month BETWEEN 1 AND 12),
+                paid_amount INTEGER NOT NULL CHECK(paid_amount > 0),
+                paid_at INTEGER NOT NULL,
+                paid_epoch_day INTEGER NOT NULL,
+                wallet_id TEXT,
+                linked_transaction_id TEXT,
+                UNIQUE(bill_id, year, month),
+                FOREIGN KEY(bill_id) REFERENCES recurring_bills(id) ON DELETE CASCADE,
+                FOREIGN KEY(wallet_id) REFERENCES wallets(id) ON DELETE SET NULL,
+                FOREIGN KEY(linked_transaction_id) REFERENCES transactions(id) ON DELETE SET NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS category_budgets (
+                category TEXT PRIMARY KEY NOT NULL,
+                monthly_limit INTEGER NOT NULL CHECK(monthly_limit > 0),
+                updated_at INTEGER NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_recurring_payments_ym ON recurring_bill_payments(year, month);
+
+            PRAGMA user_version = 3;
             ",
         )?;
     }

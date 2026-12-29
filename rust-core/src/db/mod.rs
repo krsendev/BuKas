@@ -83,6 +83,7 @@ impl BukasDb {
             ("payment_accounts_json", "[]"),
             ("qris_image_path", ""),
             ("on_time_streak", "0"),
+            ("biometric_lock_enabled", "false"),
         ];
         for (k, v) in default_settings {
             self.conn.execute(
@@ -136,6 +137,7 @@ impl BukasDb {
             payment_accounts,
             qris_image_path,
             on_time_streak: self.get_setting("on_time_streak", "0")?.parse().unwrap_or(0),
+            biometric_lock_enabled: self.get_setting("biometric_lock_enabled", "false")? == "true",
         })
     }
 
@@ -165,6 +167,10 @@ impl BukasDb {
             s.qris_image_path.as_deref().unwrap_or(""),
         )?;
         self.set_setting("on_time_streak", &s.on_time_streak.max(0).to_string())?;
+        self.set_setting(
+            "biometric_lock_enabled",
+            if s.biometric_lock_enabled { "true" } else { "false" },
+        )?;
         self.get_settings()
     }
 
@@ -1302,13 +1308,36 @@ impl BukasDb {
             }
         }
 
+        let recurring_summary = self.list_recurring_bills(today_epoch_day, year, month)?;
+        let mut urgent_recurring_count = 0i64;
+        let mut due_before_payday_recurring = 0i64;
+        for b in &recurring_summary.bills {
+            if b.is_active && !b.is_paid_this_month {
+                if b.due_epoch_day_this_month < today_epoch_day || b.due_epoch_day_this_month <= today_epoch_day + 3 {
+                    urgent_recurring_count += 1;
+                }
+                if b.due_epoch_day_this_month <= next_payday {
+                    due_before_payday_recurring = due_before_payday_recurring.saturating_add(b.amount);
+                }
+            }
+        }
+        // Check next month's recurring bills falling before next_payday (e.g. Jan 10 when today is Dec 29 and payday is Jan 25)
+        let (ny, nm) = add_months_ym(year, month, 1);
+        let next_month_recurring = self.list_recurring_bills(today_epoch_day, ny, nm)?;
+        for b in &next_month_recurring.bills {
+            if b.is_active && !b.is_paid_this_month && b.due_epoch_day_this_month <= next_payday {
+                due_before_payday_recurring = due_before_payday_recurring.saturating_add(b.amount);
+            }
+        }
+
         Ok(DashboardSummaryDto {
             total_liquid_cash,
             total_active_i_owe,
             total_active_owed_to_me,
             safe_to_spend: total_liquid_cash
                 .saturating_sub(total_active_i_owe)
-                .saturating_sub(due_before_payday_installments),
+                .saturating_sub(due_before_payday_installments)
+                .saturating_sub(due_before_payday_recurring),
             due_before_payday_i_owe,
             next_payday_epoch_day: next_payday,
             monthly_income,
@@ -1328,6 +1357,11 @@ impl BukasDb {
             total_remaining_installments: install_summary.total_remaining_amount,
             total_original_installments: install_summary.total_original_amount,
             next_installment_due_epoch_day,
+            active_recurring_count: recurring_summary.active_count,
+            urgent_recurring_count,
+            monthly_recurring_due: recurring_summary.unpaid_this_month_amount,
+            due_before_payday_recurring,
+            total_monthly_recurring: recurring_summary.total_monthly_amount,
             nudges,
             settings,
             wallets,
@@ -1399,6 +1433,7 @@ impl BukasDb {
             });
         }
 
+        let budgets = self.list_category_budgets_for_month(year, month)?;
         let transactions = self.list_transactions_in_range(
             Some(m_start),
             Some(m_end),
@@ -1418,6 +1453,7 @@ impl BukasDb {
             debt_outflow,
             wallets,
             expense_by_category,
+            budgets,
             transactions,
         })
     }
@@ -1471,6 +1507,26 @@ impl BukasDb {
             } else if due == today_epoch_day + 1 {
                 due_tomorrow_count = due_tomorrow_count.saturating_add(1);
                 due_tomorrow_amount = due_tomorrow_amount.saturating_add(amt);
+            }
+        }
+
+        // Include unpaid active recurring bills in reminders
+        let tdate = epoch_day_to_date(today_epoch_day);
+        if let Ok(rec) = self.list_recurring_bills(today_epoch_day, tdate.year(), tdate.month()) {
+            for b in rec.bills {
+                if b.is_active && !b.is_paid_this_month {
+                    let due = b.due_epoch_day_this_month;
+                    if due < today_epoch_day {
+                        overdue_count = overdue_count.saturating_add(1);
+                        overdue_amount = overdue_amount.saturating_add(b.amount);
+                    } else if due == today_epoch_day {
+                        due_today_count = due_today_count.saturating_add(1);
+                        due_today_amount = due_today_amount.saturating_add(b.amount);
+                    } else if due == today_epoch_day + 1 {
+                        due_tomorrow_count = due_tomorrow_count.saturating_add(1);
+                        due_tomorrow_amount = due_tomorrow_amount.saturating_add(b.amount);
+                    }
+                }
             }
         }
 
@@ -1718,6 +1774,69 @@ impl BukasDb {
             }
         }
 
+        let mut recurring_bills = Vec::new();
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT id, service_id, title, category, amount, due_day_of_month, wallet_id, note, is_active, created_at
+                 FROM recurring_bills",
+            )?;
+            for r in stmt.query_map([], |row| {
+                Ok(BackupRecurringBillRow {
+                    id: row.get(0)?,
+                    service_id: row.get(1)?,
+                    title: row.get(2)?,
+                    category: row.get(3)?,
+                    amount: row.get(4)?,
+                    due_day_of_month: row.get(5)?,
+                    wallet_id: row.get(6)?,
+                    note: row.get(7)?,
+                    is_active: row.get::<_, i64>(8)? != 0,
+                    created_at: row.get(9)?,
+                })
+            })? {
+                recurring_bills.push(r?);
+            }
+        }
+
+        let mut recurring_bill_payments = Vec::new();
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT id, bill_id, year, month, paid_amount, paid_at, paid_epoch_day, wallet_id, linked_transaction_id
+                 FROM recurring_bill_payments",
+            )?;
+            for r in stmt.query_map([], |row| {
+                Ok(BackupRecurringBillPaymentRow {
+                    id: row.get(0)?,
+                    bill_id: row.get(1)?,
+                    year: row.get(2)?,
+                    month: row.get(3)?,
+                    paid_amount: row.get(4)?,
+                    paid_at: row.get(5)?,
+                    paid_epoch_day: row.get(6)?,
+                    wallet_id: row.get(7)?,
+                    linked_transaction_id: row.get(8)?,
+                })
+            })? {
+                recurring_bill_payments.push(r?);
+            }
+        }
+
+        let mut category_budgets = Vec::new();
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT category, monthly_limit, updated_at FROM category_budgets",
+            )?;
+            for r in stmt.query_map([], |row| {
+                Ok(BackupCategoryBudgetRow {
+                    category: row.get(0)?,
+                    monthly_limit: row.get(1)?,
+                    updated_at: row.get(2)?,
+                })
+            })? {
+                category_budgets.push(r?);
+            }
+        }
+
         let payload = BackupPayload {
             app: "BuKas".to_string(),
             schema_version: schema::CURRENT_SCHEMA_VERSION,
@@ -1730,6 +1849,9 @@ impl BukasDb {
             transactions,
             installments,
             installment_terms,
+            recurring_bills,
+            recurring_bill_payments,
+            category_budgets,
         };
         Ok(serde_json::to_string_pretty(&payload)?)
     }
@@ -1763,6 +1885,9 @@ impl BukasDb {
             || payload.transactions.len() > MAX_BACKUP_ROWS_PER_TABLE
             || payload.installments.len() > MAX_BACKUP_ROWS_PER_TABLE
             || payload.installment_terms.len() > MAX_BACKUP_ROWS_PER_TABLE
+            || payload.recurring_bills.len() > MAX_BACKUP_ROWS_PER_TABLE
+            || payload.recurring_bill_payments.len() > MAX_BACKUP_ROWS_PER_TABLE
+            || payload.category_budgets.len() > MAX_BACKUP_ROWS_PER_TABLE
         {
             return Err(BukasError::Validation(
                 "Jumlah baris pada file backup melebihi batas aman".to_string(),
@@ -1770,6 +1895,9 @@ impl BukasDb {
         }
 
         let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM recurring_bill_payments", [])?;
+        tx.execute("DELETE FROM recurring_bills", [])?;
+        tx.execute("DELETE FROM category_budgets", [])?;
         tx.execute("DELETE FROM installment_terms", [])?;
         tx.execute("DELETE FROM installments", [])?;
         tx.execute("DELETE FROM transactions", [])?;
@@ -1858,6 +1986,34 @@ impl BukasDb {
                 ],
             )?;
         }
+        for rb in &payload.recurring_bills {
+            tx.execute(
+                "INSERT INTO recurring_bills (
+                    id, service_id, title, category, amount, due_day_of_month, wallet_id, note, is_active, created_at
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                params![
+                    rb.id, rb.service_id, rb.title, rb.category, rb.amount,
+                    rb.due_day_of_month, rb.wallet_id, rb.note, if rb.is_active { 1 } else { 0 }, rb.created_at
+                ],
+            )?;
+        }
+        for rbp in &payload.recurring_bill_payments {
+            tx.execute(
+                "INSERT INTO recurring_bill_payments (
+                    id, bill_id, year, month, paid_amount, paid_at, paid_epoch_day, wallet_id, linked_transaction_id
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                params![
+                    rbp.id, rbp.bill_id, rbp.year, rbp.month, rbp.paid_amount,
+                    rbp.paid_at, rbp.paid_epoch_day, rbp.wallet_id, rbp.linked_transaction_id
+                ],
+            )?;
+        }
+        for cb in &payload.category_budgets {
+            tx.execute(
+                "INSERT INTO category_budgets (category, monthly_limit, updated_at) VALUES (?1, ?2, ?3)",
+                params![cb.category, cb.monthly_limit, cb.updated_at],
+            )?;
+        }
         tx.commit()?;
         let mut sanitized_settings = payload.settings.clone();
         sanitized_settings.qris_image_path = None;
@@ -1871,12 +2027,17 @@ impl BukasDb {
         counts.insert("transactions".to_string(), payload.transactions.len());
         counts.insert("installments".to_string(), payload.installments.len());
         counts.insert("installmentTerms".to_string(), payload.installment_terms.len());
+        counts.insert("recurringBills".to_string(), payload.recurring_bills.len());
+        counts.insert("categoryBudgets".to_string(), payload.category_budgets.len());
         Ok(counts)
     }
 
     pub fn load_sample_data(&mut self, today_epoch_day: i64) -> Result<()> {
         let now = Self::now_ms();
         let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM recurring_bill_payments", [])?;
+        tx.execute("DELETE FROM recurring_bills", [])?;
+        tx.execute("DELETE FROM category_budgets", [])?;
         tx.execute("DELETE FROM installment_terms", [])?;
         tx.execute("DELETE FROM installments", [])?;
         tx.execute("DELETE FROM transactions", [])?;
@@ -2053,6 +2214,40 @@ impl BukasDb {
                 }
             }
         }
+
+        // Seed 3 recurring bills (Biznet WiFi, Listrik PLN due soon, Spotify Family)
+        let pln_due = epoch_day_to_date(today_epoch_day + 2).day() as i32;
+        tx.execute(
+            "INSERT INTO recurring_bills VALUES ('rec_wifi', 'wifi', 'WiFi Biznet', 'Tagihan', 325000, 20, 'w_bca', '', 1, ?1)",
+            params![now],
+        )?;
+        tx.execute(
+            "INSERT INTO recurring_bills VALUES ('rec_pln', 'pln', 'Listrik PLN', 'Tagihan', 250000, ?1, 'w_bca', '', 1, ?2)",
+            params![pln_due, now],
+        )?;
+        tx.execute(
+            "INSERT INTO recurring_bills VALUES ('rec_spotify', 'spotify', 'Spotify Family', 'Hiburan', 86000, 12, 'w_gopay', '', 1, ?1)",
+            params![now],
+        )?;
+        // Mark WiFi already paid this month so both paid & unpaid states appear
+        tx.execute(
+            "INSERT INTO recurring_bill_payments VALUES ('rbp_wifi', 'rec_wifi', ?1, ?2, 325000, ?3, ?4, 'w_bca', NULL)",
+            params![today.year(), today.month(), now - 86_400_000 * 2, today_epoch_day - 2],
+        )?;
+
+        // Seed 3 category budgets
+        tx.execute(
+            "INSERT INTO category_budgets VALUES ('Makan & Minum', 800000, ?1)",
+            params![now],
+        )?;
+        tx.execute(
+            "INSERT INTO category_budgets VALUES ('Belanja', 200000, ?1)",
+            params![now],
+        )?;
+        tx.execute(
+            "INSERT INTO category_budgets VALUES ('Transport', 300000, ?1)",
+            params![now],
+        )?;
 
         tx.commit()?;
         Ok(())
@@ -2762,5 +2957,333 @@ impl BukasDb {
             completed_plans,
             monthly_schedule,
         })
+    }
+
+    // ---- Recurring Bills & Subscriptions ----
+
+    pub fn list_recurring_bills(
+        &self,
+        today_epoch_day: i64,
+        year: i32,
+        month: u32,
+    ) -> Result<RecurringBillsSummaryDto> {
+        let mut stmt = self.conn.prepare(
+            "SELECT b.id, b.service_id, b.title, b.category, b.amount, b.due_day_of_month,
+                    b.wallet_id, w.name, b.note, b.is_active, b.created_at,
+                    p.paid_epoch_day, p.paid_amount
+             FROM recurring_bills b
+             LEFT JOIN wallets w ON w.id = b.wallet_id
+             LEFT JOIN recurring_bill_payments p
+               ON p.bill_id = b.id AND p.year = ?1 AND p.month = ?2
+             ORDER BY b.is_active DESC, b.due_day_of_month ASC, b.title ASC",
+        )?;
+
+        let rows = stmt.query_map(params![year, month], |r| {
+            let is_active: i64 = r.get(9)?;
+            let due_day: i32 = r.get(5)?;
+            let paid_day: Option<i64> = r.get(11)?;
+            let paid_amt: Option<i64> = r.get(12)?;
+            let due_epoch = due_epoch_day_for_ym(year, month, due_day);
+            let is_paid = paid_day.is_some();
+            Ok(RecurringBillDto {
+                id: r.get(0)?,
+                service_id: r.get(1)?,
+                title: r.get(2)?,
+                category: r.get(3)?,
+                amount: r.get(4)?,
+                due_day_of_month: due_day,
+                wallet_id: r.get(6)?,
+                wallet_name: r.get(7)?,
+                note: r.get(8)?,
+                is_active: is_active != 0,
+                created_at: r.get(10)?,
+                due_epoch_day_this_month: due_epoch,
+                is_paid_this_month: is_paid,
+                paid_epoch_day_this_month: paid_day,
+                paid_amount_this_month: paid_amt,
+                is_overdue: is_active != 0 && !is_paid && due_epoch < today_epoch_day,
+            })
+        })?;
+
+        let mut bills = Vec::new();
+        let mut active_count = 0i64;
+        let mut paid_count_this_month = 0i64;
+        let mut unpaid_count_this_month = 0i64;
+        let mut total_monthly_amount = 0i64;
+        let mut unpaid_this_month_amount = 0i64;
+
+        for r in rows {
+            let b = r?;
+            if b.is_active {
+                active_count += 1;
+                total_monthly_amount = total_monthly_amount.saturating_add(b.amount);
+                if b.is_paid_this_month {
+                    paid_count_this_month += 1;
+                } else {
+                    unpaid_count_this_month += 1;
+                    unpaid_this_month_amount = unpaid_this_month_amount.saturating_add(b.amount);
+                }
+            }
+            bills.push(b);
+        }
+
+        bills.sort_by(|a, b| {
+            b.is_active
+                .cmp(&a.is_active)
+                .then(a.is_paid_this_month.cmp(&b.is_paid_this_month))
+                .then(a.due_epoch_day_this_month.cmp(&b.due_epoch_day_this_month))
+        });
+
+        Ok(RecurringBillsSummaryDto {
+            year,
+            month,
+            active_count,
+            paid_count_this_month,
+            unpaid_count_this_month,
+            total_monthly_amount,
+            unpaid_this_month_amount,
+            bills,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_recurring_bill(
+        &mut self,
+        service_id: &str,
+        title: &str,
+        category: &str,
+        amount: i64,
+        due_day_of_month: i32,
+        wallet_id: Option<&str>,
+        note: &str,
+    ) -> Result<String> {
+        let clean_title = title.trim();
+        if clean_title.is_empty() {
+            return Err(BukasError::Validation("Nama tagihan wajib diisi".to_string()));
+        }
+        if amount <= 0 {
+            return Err(BukasError::Validation("Nominal tagihan harus lebih dari 0".to_string()));
+        }
+        if !(1..=31).contains(&due_day_of_month) {
+            return Err(BukasError::Validation("Tanggal jatuh tempo harus 1 sampai 31".to_string()));
+        }
+        let sid = if service_id.trim().is_empty() { "other" } else { service_id.trim() };
+        let cat = if category.trim().is_empty() { "Tagihan" } else { category.trim() };
+        let wid = wallet_id.filter(|s| !s.trim().is_empty());
+        let id = Self::new_id();
+        self.conn.execute(
+            "INSERT INTO recurring_bills (
+                id, service_id, title, category, amount, due_day_of_month, wallet_id, note, is_active, created_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1, ?9)",
+            params![id, sid, clean_title, cat, amount, due_day_of_month, wid, note.trim(), Self::now_ms()],
+        )?;
+        Ok(id)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_recurring_bill(
+        &mut self,
+        id: &str,
+        service_id: &str,
+        title: &str,
+        category: &str,
+        amount: i64,
+        due_day_of_month: i32,
+        wallet_id: Option<&str>,
+        note: &str,
+        is_active: bool,
+    ) -> Result<()> {
+        let clean_title = title.trim();
+        if clean_title.is_empty() {
+            return Err(BukasError::Validation("Nama tagihan wajib diisi".to_string()));
+        }
+        if amount <= 0 {
+            return Err(BukasError::Validation("Nominal tagihan harus lebih dari 0".to_string()));
+        }
+        if !(1..=31).contains(&due_day_of_month) {
+            return Err(BukasError::Validation("Tanggal jatuh tempo harus 1 sampai 31".to_string()));
+        }
+        let sid = if service_id.trim().is_empty() { "other" } else { service_id.trim() };
+        let cat = if category.trim().is_empty() { "Tagihan" } else { category.trim() };
+        let wid = wallet_id.filter(|s| !s.trim().is_empty());
+        let changed = self.conn.execute(
+            "UPDATE recurring_bills
+             SET service_id = ?1, title = ?2, category = ?3, amount = ?4,
+                 due_day_of_month = ?5, wallet_id = ?6, note = ?7, is_active = ?8
+             WHERE id = ?9",
+            params![sid, clean_title, cat, amount, due_day_of_month, wid, note.trim(), if is_active { 1 } else { 0 }, id],
+        )?;
+        if changed == 0 {
+            return Err(BukasError::NotFound("Tagihan rutin tidak ditemukan".to_string()));
+        }
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn pay_recurring_bill(
+        &mut self,
+        bill_id: &str,
+        year: i32,
+        month: u32,
+        paid_amount: i64,
+        paid_epoch_day: i64,
+        affect_wallet: bool,
+        wallet_id: Option<&str>,
+        note: &str,
+    ) -> Result<()> {
+        if paid_amount <= 0 {
+            return Err(BukasError::Validation("Nominal pembayaran harus lebih dari 0".to_string()));
+        }
+        let chosen_wallet = if affect_wallet {
+            Some(match wallet_id {
+                Some(w) if !w.trim().is_empty() => w.to_string(),
+                _ => self.default_wallet_id()?,
+            })
+        } else {
+            None
+        };
+        let now = Self::now_ms();
+        let tx = self.conn.transaction()?;
+        let row: Option<(String, String)> = tx
+            .query_row(
+                "SELECT title, category FROM recurring_bills WHERE id = ?1",
+                params![bill_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let (title, category) =
+            row.ok_or_else(|| BukasError::NotFound("Tagihan rutin tidak ditemukan".to_string()))?;
+
+        let already: Option<String> = tx
+            .query_row(
+                "SELECT id FROM recurring_bill_payments WHERE bill_id = ?1 AND year = ?2 AND month = ?3",
+                params![bill_id, year, month],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if already.is_some() {
+            return Err(BukasError::Validation("Tagihan bulan ini sudah dibayar".to_string()));
+        }
+
+        let linked_tx_id = if let Some(ref wid) = chosen_wallet {
+            let tx_id = Self::new_id();
+            tx.execute(
+                "INSERT INTO transactions (
+                    id, tx_type, amount, wallet_id, to_wallet_id, category, title, note,
+                    occurred_at, occurred_epoch_day, is_debt_related, linked_debt_id, linked_payment_id, receipt_image_path
+                 ) VALUES (?1, 'EXPENSE', ?2, ?3, NULL, ?4, ?5, ?6, ?7, ?8, 0, NULL, NULL, NULL)",
+                params![tx_id, paid_amount, wid, category, format!("Tagihan {}", title), note.trim(), now, paid_epoch_day],
+            )?;
+            Some(tx_id)
+        } else {
+            None
+        };
+
+        tx.execute(
+            "INSERT INTO recurring_bill_payments (
+                id, bill_id, year, month, paid_amount, paid_at, paid_epoch_day, wallet_id, linked_transaction_id
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![Self::new_id(), bill_id, year, month, paid_amount, now, paid_epoch_day, chosen_wallet, linked_tx_id],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn unpay_recurring_bill(&mut self, bill_id: &str, year: i32, month: u32) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        let row: Option<(String, Option<String>)> = tx
+            .query_row(
+                "SELECT id, linked_transaction_id FROM recurring_bill_payments WHERE bill_id = ?1 AND year = ?2 AND month = ?3",
+                params![bill_id, year, month],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let (pay_id, linked_tx_id) =
+            row.ok_or_else(|| BukasError::NotFound("Pembayaran bulan ini tidak ditemukan".to_string()))?;
+
+        tx.execute("DELETE FROM recurring_bill_payments WHERE id = ?1", params![pay_id])?;
+        if let Some(tx_id) = linked_tx_id {
+            tx.execute("DELETE FROM transactions WHERE id = ?1", params![tx_id])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn delete_recurring_bill(&self, id: &str) -> Result<()> {
+        let changed = self.conn.execute("DELETE FROM recurring_bills WHERE id = ?1", params![id])?;
+        if changed == 0 {
+            return Err(BukasError::NotFound("Tagihan rutin tidak ditemukan".to_string()));
+        }
+        Ok(())
+    }
+
+    // ---- Category Budgets ----
+
+    pub fn list_category_budgets_for_month(
+        &self,
+        year: i32,
+        month: u32,
+    ) -> Result<Vec<CategoryBudgetStatusDto>> {
+        let (m_start, m_end) = month_epoch_day_range(year, month);
+        let mut stmt = self.conn.prepare(
+            "SELECT b.category, b.monthly_limit,
+                    COALESCE((
+                        SELECT SUM(t.amount) FROM transactions t
+                        WHERE t.tx_type = 'EXPENSE' AND t.is_debt_related = 0
+                          AND t.occurred_epoch_day BETWEEN ?1 AND ?2
+                          AND LOWER(TRIM(t.category)) = LOWER(TRIM(b.category))
+                    ), 0) AS spent
+             FROM category_budgets b",
+        )?;
+        let rows = stmt.query_map(params![m_start, m_end], |r| {
+            let category: String = r.get(0)?;
+            let monthly_limit: i64 = r.get(1)?;
+            let spent: i64 = r.get(2)?;
+            let percent = if monthly_limit > 0 {
+                (spent as f64 / monthly_limit as f64 * 1000.0).round() / 10.0
+            } else {
+                0.0
+            };
+            Ok(CategoryBudgetStatusDto {
+                category,
+                monthly_limit,
+                spent_amount: spent,
+                remaining_amount: monthly_limit.saturating_sub(spent),
+                percent_used: percent,
+            })
+        })?;
+        let mut list = Vec::new();
+        for r in rows {
+            list.push(r?);
+        }
+        list.sort_by(|a, b| {
+            b.percent_used
+                .partial_cmp(&a.percent_used)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then(a.category.cmp(&b.category))
+        });
+        Ok(list)
+    }
+
+    pub fn set_category_budget(&self, category: &str, monthly_limit: i64) -> Result<()> {
+        let clean = category.trim();
+        if clean.is_empty() {
+            return Err(BukasError::Validation("Kategori wajib diisi".to_string()));
+        }
+        if monthly_limit <= 0 {
+            return Err(BukasError::Validation("Batas anggaran harus lebih dari 0".to_string()));
+        }
+        self.conn.execute(
+            "INSERT INTO category_budgets (category, monthly_limit, updated_at)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT(category) DO UPDATE SET monthly_limit = excluded.monthly_limit, updated_at = excluded.updated_at",
+            params![clean, monthly_limit, Self::now_ms()],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_category_budget(&self, category: &str) -> Result<()> {
+        self.conn.execute("DELETE FROM category_budgets WHERE category = ?1", params![category.trim()])?;
+        Ok(())
     }
 }

@@ -35,7 +35,10 @@ fun CashflowScreen(
     onEditWallet: (WalletDto) -> Unit,
     onTransfer: () -> Unit,
     onQuickAdd: (QuickIntent) -> Unit,
-    onDeleteTransaction: (String) -> Unit
+    onDeleteTransaction: (String) -> Unit,
+    onManageBudgets: () -> Unit = {},
+    onExportPdf: () -> Unit = {},
+    onExportCsv: () -> Unit = {}
 ) {
     val ext = BukasThemeDefaults.colors
     val activeWalletName = cashflow.wallets.firstOrNull { it.id == walletFilter }?.name
@@ -258,6 +261,86 @@ fun CashflowScreen(
                             blurred = blurred
                         )
                     }
+
+                    HorizontalDivider(color = ext.border)
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(AppIcons.Target, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(15.dp))
+                                Text("Anggaran", style = MaterialTheme.typography.titleSmall)
+                            }
+                            Text(
+                                text = "Atur",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.clickable(onClick = onManageBudgets)
+                            )
+                        }
+                        if (cashflow.budgets.isEmpty()) {
+                            Text(
+                                text = "Belum ada batas kategori",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ext.mutedText
+                            )
+                        } else {
+                            cashflow.budgets.forEach { b ->
+                                val ratio = if (b.monthlyLimit > 0L) (b.spentAmount.toFloat() / b.monthlyLimit.toFloat()).coerceIn(0f, 1f) else 0f
+                                val barColor = when {
+                                    b.percentUsed >= 100.0 -> ext.expense
+                                    b.percentUsed >= 80.0 -> ext.warning
+                                    else -> ext.income
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = b.category,
+                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = if (blurred) "•••" else "${Formatters.rupiahCompact(b.spentAmount)} / ${Formatters.rupiahCompact(b.monthlyLimit)}",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                            color = if (b.percentUsed >= 100.0) ext.expense else ext.mutedText
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(5.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(ext.softBg)
+                                    ) {
+                                        if (!blurred && ratio > 0f) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth(ratio)
+                                                    .fillMaxHeight()
+                                                    .clip(RoundedCornerShape(50))
+                                                    .background(barColor)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
 
                 Spacer(Modifier.height(12.dp))
@@ -289,11 +372,37 @@ fun CashflowScreen(
         // 3. Riwayat transaksi (single clean grouped surface)
         item {
             Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-                Text(
-                    text = "Riwayat transaksi",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Riwayat transaksi",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(
+                            onClick = onExportPdf,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, ext.border),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            modifier = Modifier.height(30.dp)
+                        ) {
+                            Text("PDF", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onSurface)
+                        }
+                        OutlinedButton(
+                            onClick = onExportCsv,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, ext.border),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            modifier = Modifier.height(30.dp)
+                        ) {
+                            Text("CSV", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                }
                 Spacer(Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),

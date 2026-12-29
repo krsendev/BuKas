@@ -32,6 +32,8 @@ import java.time.LocalDate
 fun QuickCaptureSheet(
     initialText: String = "",
     initialIntent: QuickIntent? = null,
+    initialAmount: Long? = null,
+    initialTitle: String = "",
     wallets: List<WalletDto>,
     contacts: List<ContactSummaryDto>,
     paydayOfMonth: Int,
@@ -59,8 +61,8 @@ fun QuickCaptureSheet(
 
     var rawInput by remember { mutableStateOf(initialText) }
     var intent by remember { mutableStateOf(initialIntent ?: QuickIntent.EXPENSE) }
-    var amountText by remember { mutableStateOf("") }
-    var titleText by remember { mutableStateOf("") }
+    var amountText by remember { mutableStateOf(if (initialAmount != null && initialAmount > 0L) initialAmount.toString() else "") }
+    var titleText by remember { mutableStateOf(initialTitle) }
     var categoryText by remember { mutableStateOf("") }
     var noteText by remember { mutableStateOf("") }
     var contactName by remember { mutableStateOf("") }

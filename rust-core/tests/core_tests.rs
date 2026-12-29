@@ -530,7 +530,7 @@ fn test_v1_to_v2_migration_and_backup_compatibility() {
     // v2 backup export/import roundtrip strips untrusted receipt path on terms
     let raw = db.export_backup_json().unwrap();
     let mut val: serde_json::Value = serde_json::from_str(&raw).unwrap();
-    assert_eq!(val["schemaVersion"], 2);
+    assert_eq!(val["schemaVersion"], 3);
     assert_eq!(val["installments"].as_array().unwrap().len(), 3);
     val["installmentTerms"][0]["receiptImagePath"] = serde_json::json!("/etc/shadow");
 
@@ -572,4 +572,86 @@ fn test_v1_to_v2_migration_and_backup_compatibility() {
     assert_eq!(parsed["ok"], true);
     assert_eq!(parsed["data"]["activeCount"], 3);
     assert_eq!(parsed["data"]["providers"].as_array().unwrap().len(), 3);
+}
+
+#[test]
+fn test_recurring_bills_budgets_and_v3_backup() {
+    let mut db = BukasDb::open_in_memory().unwrap();
+    let today = ymd_to_epoch_day(2026, 12, 10).unwrap();
+    let bca_id = db.default_wallet_id().unwrap();
+    db.update_wallet(&bca_id, "BCA", WalletType::Bank, "#00529C", 2_000_000, true)
+        .unwrap();
+
+    // Create recurring bill due Dec 15 (before payday Dec 25)
+    let wifi_id = db
+        .create_recurring_bill("wifi", "WiFi Biznet", "Tagihan", 300_000, 15, Some(&bca_id), "")
+        .unwrap();
+    let dash = db.get_dashboard_summary(today, 2026, 12).unwrap();
+    assert_eq!(dash.active_recurring_count, 1);
+    assert_eq!(dash.due_before_payday_recurring, 300_000);
+    assert_eq!(dash.safe_to_spend, 2_000_000 - 300_000);
+
+    // Pay recurring bill -> deducts wallet & sets paid for Dec 2026 (still unpaid for Jan 2027)
+    db.pay_recurring_bill(&wifi_id, 2026, 12, 300_000, today, true, Some(&bca_id), "")
+        .unwrap();
+    assert_eq!(db.list_wallets().unwrap()[0].current_balance, 1_700_000);
+    assert_eq!(db.list_recurring_bills(today, 2026, 12).unwrap().paid_count_this_month, 1);
+    assert_eq!(db.list_recurring_bills(today, 2027, 1).unwrap().unpaid_count_this_month, 1);
+
+    // Unpay reverts wallet
+    db.unpay_recurring_bill(&wifi_id, 2026, 12).unwrap();
+    assert_eq!(db.list_wallets().unwrap()[0].current_balance, 2_000_000);
+
+    // Reminder picks up unpaid recurring bill due tomorrow (Dec 11)
+    let spot_id = db
+        .create_recurring_bill("spotify", "Spotify", "Hiburan", 55_000, 11, None, "")
+        .unwrap();
+    let snap = db.get_reminder_snapshot(today).unwrap();
+    assert_eq!(snap.due_tomorrow_count, 1);
+    assert_eq!(snap.due_tomorrow_amount, 55_000);
+
+    // Category budget tracking
+    db.set_category_budget("Makan & Minum", 500_000).unwrap();
+    db.create_transaction(
+        TransactionType::Expense,
+        250_000,
+        Some(&bca_id),
+        None,
+        "Makan & Minum",
+        "Makan bareng",
+        "",
+        today,
+        None,
+    )
+    .unwrap();
+    let cf = db.get_cashflow_summary(2026, 12, None, None).unwrap();
+    assert_eq!(cf.budgets.len(), 1);
+    assert_eq!(cf.budgets[0].spent_amount, 250_000);
+    assert_eq!(cf.budgets[0].remaining_amount, 250_000);
+    assert_eq!(cf.budgets[0].percent_used, 50.0);
+
+    // Biometric lock setting persists
+    let mut s = db.get_settings().unwrap();
+    assert!(!s.biometric_lock_enabled);
+    s.biometric_lock_enabled = true;
+    assert!(db.update_settings(&s).unwrap().biometric_lock_enabled);
+
+    // v3 backup roundtrip
+    let raw = db.export_backup_json().unwrap();
+    let val: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(val["schemaVersion"], 3);
+    assert_eq!(val["recurringBills"].as_array().unwrap().len(), 2);
+    assert_eq!(val["categoryBudgets"].as_array().unwrap().len(), 1);
+
+    let mut target = BukasDb::open_in_memory().unwrap();
+    let counts = target.import_backup_json(&raw).unwrap();
+    assert_eq!(*counts.get("recurringBills").unwrap(), 2);
+    assert_eq!(*counts.get("categoryBudgets").unwrap(), 1);
+    assert!(target.get_settings().unwrap().biometric_lock_enabled);
+
+    // Cleanup checks
+    db.delete_category_budget("Makan & Minum").unwrap();
+    assert!(db.list_category_budgets_for_month(2026, 12).unwrap().is_empty());
+    db.delete_recurring_bill(&spot_id).unwrap();
+    assert_eq!(db.list_recurring_bills(today, 2026, 12).unwrap().active_count, 1);
 }

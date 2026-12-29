@@ -31,6 +31,11 @@ import java.time.LocalDate
 @Composable
 fun AddEditInstallmentSheet(
     existing: InstallmentPlanDto? = null,
+    initialTitle: String = "",
+    initialMonthlyAmount: Long? = null,
+    initialTenorMonths: Int? = null,
+    monthlyIncome: Long = 0L,
+    existingMonthlyCommit: Long = 0L,
     onDismiss: () -> Unit,
     onCreate: (
         providerId: String,
@@ -66,11 +71,11 @@ fun AddEditInstallmentSheet(
             if (existing != null && (initialBrand.id == "credit_card" || initialBrand.id == "other")) existing.providerName else ""
         )
     }
-    var title by remember { mutableStateOf(existing?.title ?: "") }
+    var title by remember { mutableStateOf(existing?.title ?: initialTitle) }
     var amountMode by remember { mutableStateOf("MONTHLY") } // MONTHLY | TOTAL
-    var amountText by remember { mutableStateOf("") }
-    var tenorMonths by remember { mutableIntStateOf(existing?.tenorMonths ?: 6) }
-    var customTenorText by remember { mutableStateOf((existing?.tenorMonths ?: 6).toString()) }
+    var amountText by remember { mutableStateOf(if (existing == null && initialMonthlyAmount != null && initialMonthlyAmount > 0L) initialMonthlyAmount.toString() else "") }
+    var tenorMonths by remember { mutableIntStateOf(existing?.tenorMonths ?: initialTenorMonths ?: 6) }
+    var customTenorText by remember { mutableStateOf((existing?.tenorMonths ?: initialTenorMonths ?: 6).toString()) }
     var dueDay by remember { mutableIntStateOf(existing?.dueDayOfMonth ?: initialBrand.defaultDueDay) }
     var startNextMonth by remember { mutableStateOf(false) }
     var alreadyPaidCount by remember { mutableIntStateOf(0) }
@@ -239,6 +244,31 @@ fun AddEditInstallmentSheet(
                                     blurred = false,
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                     color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                        if (monthlyIncome > 0L) {
+                            val newTotalCommit = existingMonthlyCommit + computedMonthly
+                            val pct = (newTotalCommit.toDouble() / monthlyIncome.toDouble() * 100.0).toInt()
+                            val (lbl, fg, bg) = when {
+                                pct > 35 -> Triple("Beban $pct% (berat)", ext.expense, ext.expenseSoft)
+                                pct > 20 -> Triple("Beban $pct% (hati-hati)", ext.warning, ext.warningSoft)
+                                else -> Triple("Beban $pct% (aman)", ext.income, ext.incomeSoft)
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(bg)
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(lbl, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = fg)
+                                Text(
+                                    "${Formatters.rupiahCompact(newTotalCommit)}/bln",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                    color = fg
                                 )
                             }
                         }

@@ -37,6 +37,9 @@ fun DashboardScreen(
     activeInstallments: List<InstallmentPlanDto> = emptyList(),
     onOpenInstallmentDetail: (String) -> Unit = {},
     onPayInstallment: (InstallmentPlanDto) -> Unit = {},
+    recurringBills: List<RecurringBillDto> = emptyList(),
+    onPayRecurring: (RecurringBillDto) -> Unit = {},
+    onOpenAffordabilityCheck: () -> Unit = {},
     onLoadSampleData: (() -> Unit)? = null
 ) {
     val ext = BukasThemeDefaults.colors
@@ -48,7 +51,7 @@ fun DashboardScreen(
         when (filter) {
             "I_OWE" -> d.direction == DebtDirection.I_OWE
             "OWED_TO_ME" -> d.direction == DebtDirection.OWED_TO_ME
-            "INSTALLMENT" -> false
+            "INSTALLMENT", "RECURRING" -> false
             else -> true
         }
     }
@@ -60,11 +63,19 @@ fun DashboardScreen(
     val overdueInst = if (showInst) activeInstallments.filter { it.nextDueEpochDay != null && it.nextDueEpochDay < today } else emptyList()
     val dueSoonInst = if (showInst) activeInstallments.filter { it.nextDueEpochDay != null && it.nextDueEpochDay in today..(today + 3) } else emptyList()
     val upcomingInst = if (showInst) activeInstallments.filter { it.nextDueEpochDay == null || it.nextDueEpochDay > today + 3 } else emptyList()
+
+    val showRec = filter == "ALL" || filter == "RECURRING"
+    val unpaidRec = if (showRec) recurringBills.filter { it.isActive && !it.isPaidThisMonth } else emptyList()
+    val overdueRec = unpaidRec.filter { it.dueEpochDayThisMonth < today }
+    val dueSoonRec = unpaidRec.filter { it.dueEpochDayThisMonth in today..(today + 3) }
+    val upcomingRec = unpaidRec.filter { it.dueEpochDayThisMonth > today + 3 }
+
     val isCompletelyEmpty = dashboard.overdueDebts.isEmpty() &&
         dashboard.dueSoonDebts.isEmpty() &&
         dashboard.activeDebts.isEmpty() &&
         dashboard.recentTransactions.isEmpty() &&
-        dashboard.activeInstallmentCount == 0L
+        dashboard.activeInstallmentCount == 0L &&
+        dashboard.activeRecurringCount == 0L
 
     LazyColumn(
         modifier = Modifier
@@ -93,21 +104,6 @@ fun DashboardScreen(
                         containerColor = ext.incomeSoft,
                         contentColor = ext.income
                     )
-                    Spacer(Modifier.width(6.dp))
-                }
-                IconButton(
-                    onClick = onToggleBlur,
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(ext.cardBg)
-                ) {
-                    Icon(
-                        imageVector = if (blurred) AppIcons.EyeOff else AppIcons.Eye,
-                        contentDescription = if (blurred) "Tampilkan nominal" else "Sembunyikan nominal",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(20.dp)
-                    )
                 }
             }
         }
@@ -130,22 +126,23 @@ fun DashboardScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             color = Color.White.copy(alpha = 0.84f)
                         )
-                        if (dashboard.nextPaydayEpochDay > 0L) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(Color.White.copy(alpha = 0.14f))
-                                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                            ) {
-                                Text(
-                                    text = "Gajian ${Formatters.dayMonthId(dashboard.nextPaydayEpochDay)}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White.copy(alpha = 0.92f)
-                                )
-                            }
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.14f))
+                                .clickable(onClick = onToggleBlur),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (blurred) AppIcons.EyeOff else AppIcons.Eye,
+                                contentDescription = if (blurred) "Tampilkan nominal" else "Sembunyikan nominal",
+                                tint = Color.White.copy(alpha = 0.92f),
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(4.dp))
                     RupiahText(
                         amount = dashboard.safeToSpend,
                         blurred = blurred,
@@ -165,7 +162,7 @@ fun DashboardScreen(
                         if (!blurred) {
                             val totalCash = dashboard.totalLiquidCash
                             val activeDebt = dashboard.totalActiveIOwe
-                            val dueInst = dashboard.dueBeforePaydayInstallments
+                            val dueInst = dashboard.dueBeforePaydayInstallments + dashboard.dueBeforePaydayRecurring
                             when {
                                 totalCash > 0L -> {
                                     val debtRatio = (activeDebt.toFloat() / totalCash.toFloat()).coerceIn(0f, 1f)
@@ -257,11 +254,16 @@ fun DashboardScreen(
                                         .clip(CircleShape)
                                         .background(Color(0xFF93C5FD))
                                 )
-                                Text("Cicilan", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.78f), maxLines = 1)
+                                Text(
+                                    text = if (dashboard.dueBeforePaydayRecurring > 0L) "Tagihan" else "Cicilan",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White.copy(alpha = 0.78f),
+                                    maxLines = 1
+                                )
                             }
                             Spacer(Modifier.height(3.dp))
                             RupiahText(
-                                amount = dashboard.dueBeforePaydayInstallments,
+                                amount = dashboard.dueBeforePaydayInstallments + dashboard.dueBeforePaydayRecurring,
                                 blurred = blurred,
                                 compact = true,
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
@@ -326,6 +328,14 @@ fun DashboardScreen(
                         color = ext.mutedText,
                         modifier = Modifier.weight(1f)
                     )
+                    IconButton(onClick = onOpenAffordabilityCheck, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            imageVector = AppIcons.Calculator,
+                            contentDescription = "Cek aman beli",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
                     Icon(
                         imageVector = AppIcons.Mic,
                         contentDescription = "Input suara",
@@ -585,6 +595,7 @@ fun DashboardScreen(
                             "ALL" to "Semua",
                             "I_OWE" to "Hutang",
                             "INSTALLMENT" to "Cicilan",
+                            "RECURRING" to "Rutin",
                             "OWED_TO_ME" to "Piutang"
                         ).forEach { (key, label) ->
                             FilterChip(
@@ -598,12 +609,13 @@ fun DashboardScreen(
                 }
             }
 
-            if (overdue.isNotEmpty() || overdueInst.isNotEmpty()) {
+            if (overdue.isNotEmpty() || overdueInst.isNotEmpty() || overdueRec.isNotEmpty()) {
                 item {
                     DueGroupSection(
-                        heading = "Lewat tenggat (${overdue.size + overdueInst.size})",
+                        heading = "Lewat tenggat (${overdue.size + overdueInst.size + overdueRec.size})",
                         headingColor = ext.expense,
                         installments = overdueInst,
+                        recurring = overdueRec,
                         debts = overdue,
                         blurred = blurred,
                         todayEpochDay = today,
@@ -611,17 +623,19 @@ fun DashboardScreen(
                         onPayDebt = onPayDebt,
                         onWaDebt = onWaDebt,
                         onOpenInstallment = onOpenInstallmentDetail,
-                        onPayInstallment = onPayInstallment
+                        onPayInstallment = onPayInstallment,
+                        onPayRecurring = onPayRecurring
                     )
                 }
             }
 
-            if (dueSoon.isNotEmpty() || dueSoonInst.isNotEmpty()) {
+            if (dueSoon.isNotEmpty() || dueSoonInst.isNotEmpty() || dueSoonRec.isNotEmpty()) {
                 item {
                     DueGroupSection(
-                        heading = "Segera (${dueSoon.size + dueSoonInst.size})",
+                        heading = "Segera (${dueSoon.size + dueSoonInst.size + dueSoonRec.size})",
                         headingColor = ext.warning,
                         installments = dueSoonInst,
+                        recurring = dueSoonRec,
                         debts = dueSoon,
                         blurred = blurred,
                         todayEpochDay = today,
@@ -629,17 +643,19 @@ fun DashboardScreen(
                         onPayDebt = onPayDebt,
                         onWaDebt = onWaDebt,
                         onOpenInstallment = onOpenInstallmentDetail,
-                        onPayInstallment = onPayInstallment
+                        onPayInstallment = onPayInstallment,
+                        onPayRecurring = onPayRecurring
                     )
                 }
             }
 
-            if (active.isNotEmpty() || upcomingInst.isNotEmpty()) {
+            if (active.isNotEmpty() || upcomingInst.isNotEmpty() || upcomingRec.isNotEmpty()) {
                 item {
                     DueGroupSection(
-                        heading = "Aktif (${active.size + upcomingInst.size})",
+                        heading = "Aktif (${active.size + upcomingInst.size + upcomingRec.size})",
                         headingColor = ext.mutedText,
                         installments = upcomingInst,
+                        recurring = upcomingRec,
                         debts = active,
                         blurred = blurred,
                         todayEpochDay = today,
@@ -647,12 +663,16 @@ fun DashboardScreen(
                         onPayDebt = onPayDebt,
                         onWaDebt = onWaDebt,
                         onOpenInstallment = onOpenInstallmentDetail,
-                        onPayInstallment = onPayInstallment
+                        onPayInstallment = onPayInstallment,
+                        onPayRecurring = onPayRecurring
                     )
                 }
             }
 
-            if (overdue.isEmpty() && overdueInst.isEmpty() && dueSoon.isEmpty() && dueSoonInst.isEmpty() && active.isEmpty() && upcomingInst.isEmpty()) {
+            if (overdue.isEmpty() && overdueInst.isEmpty() && overdueRec.isEmpty() &&
+                dueSoon.isEmpty() && dueSoonInst.isEmpty() && dueSoonRec.isEmpty() &&
+                active.isEmpty() && upcomingInst.isEmpty() && upcomingRec.isEmpty()
+            ) {
                 item {
                     GroupedSurface {
                         Text(
@@ -673,6 +693,7 @@ private fun DueGroupSection(
     heading: String,
     headingColor: Color,
     installments: List<InstallmentPlanDto>,
+    recurring: List<RecurringBillDto>,
     debts: List<DebtDto>,
     blurred: Boolean,
     todayEpochDay: Long,
@@ -680,10 +701,11 @@ private fun DueGroupSection(
     onPayDebt: (DebtDto) -> Unit,
     onWaDebt: (DebtDto) -> Unit,
     onOpenInstallment: (String) -> Unit,
-    onPayInstallment: (InstallmentPlanDto) -> Unit
+    onPayInstallment: (InstallmentPlanDto) -> Unit,
+    onPayRecurring: (RecurringBillDto) -> Unit
 ) {
     val ext = BukasThemeDefaults.colors
-    val totalCount = installments.size + debts.size
+    val totalCount = installments.size + recurring.size + debts.size
     var rendered = 0
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
@@ -705,6 +727,18 @@ private fun DueGroupSection(
                     HorizontalDivider(color = ext.border, modifier = Modifier.padding(horizontal = 14.dp))
                 }
             }
+            recurring.forEach { bill ->
+                DashboardRecurringDueRow(
+                    bill = bill,
+                    blurred = blurred,
+                    todayEpochDay = todayEpochDay,
+                    onPayClick = { onPayRecurring(bill) }
+                )
+                rendered++
+                if (rendered < totalCount) {
+                    HorizontalDivider(color = ext.border, modifier = Modifier.padding(horizontal = 14.dp))
+                }
+            }
             debts.forEach { debt ->
                 DebtListRow(
                     debt = debt,
@@ -719,6 +753,60 @@ private fun DueGroupSection(
                     HorizontalDivider(color = ext.border, modifier = Modifier.padding(horizontal = 14.dp))
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun DashboardRecurringDueRow(
+    bill: RecurringBillDto,
+    blurred: Boolean,
+    todayEpochDay: Long,
+    onPayClick: () -> Unit
+) {
+    val ext = BukasThemeDefaults.colors
+    val dueLabel = Formatters.dueLabel(bill.dueEpochDayThisMonth, todayEpochDay)
+    val isDueSoon = bill.dueEpochDayThisMonth in todayEpochDay..(todayEpochDay + 3)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 14.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            RecurringServiceBadge(serviceId = bill.serviceId, size = 40.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(bill.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Tagihan rutin", style = MaterialTheme.typography.bodySmall, color = ext.mutedText)
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(horizontalAlignment = Alignment.End) {
+                RupiahText(
+                    amount = bill.amount,
+                    blurred = blurred,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = if (bill.isOverdue) ext.expense else MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(Modifier.height(3.dp))
+                val (lbl, bg, fg) = when {
+                    bill.isOverdue -> Triple(dueLabel, ext.expenseSoft, ext.expense)
+                    isDueSoon -> Triple(dueLabel, ext.warningSoft, ext.warning)
+                    else -> Triple("Tgl ${bill.dueDayOfMonth}", ext.softBg, ext.mutedText)
+                }
+                StatusPill(lbl, bg, fg)
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        OutlinedButton(
+            onClick = onPayClick,
+            shape = RoundedCornerShape(10.dp),
+            border = BorderStroke(1.dp, ext.border),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+            modifier = Modifier.fillMaxWidth().height(38.dp)
+        ) {
+            Icon(AppIcons.Check, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(15.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Bayar", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
         }
     }
 }

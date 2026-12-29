@@ -8,6 +8,8 @@ import com.bukas.app.BuildConfig
 import com.bukas.app.core.*
 import com.bukas.app.reminder.NotificationHelper
 import com.bukas.app.reminder.ReminderScheduler
+import com.bukas.app.security.BiometricLockHelper
+import com.bukas.app.widget.BukasWidgetProvider
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,6 +22,7 @@ data class BukasUiState(
     val dashboard: DashboardSummaryDto = DashboardSummaryDto(),
     val cashflow: CashflowSummaryDto = CashflowSummaryDto(),
     val installments: InstallmentsSummaryDto = InstallmentsSummaryDto(),
+    val recurringBills: RecurringBillsSummaryDto = RecurringBillsSummaryDto(),
     val installmentProviderFilter: String? = null,
     val mutualOffsets: List<MutualOffsetCandidateDto> = emptyList(),
     val selectedMonth: Int = LocalDate.now().monthValue,
@@ -61,6 +64,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val instSummary = repo.getInstallmentsSummary(
                     providerFilter = cur.installmentProviderFilter
                 )
+                val recurringSummary = repo.getRecurringBills()
                 val refreshedDetail = cur.selectedContactDetail?.let { prev ->
                     runCatching { repo.getContactDetail(prev.summary.id) }.getOrNull()
                 }
@@ -73,11 +77,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         dashboard = dash,
                         cashflow = cf,
                         installments = instSummary,
+                        recurringBills = recurringSummary,
                         mutualOffsets = offsets,
                         selectedContactDetail = refreshedDetail,
                         selectedInstallmentDetail = refreshedInstDetail
                     )
                 }
+                BiometricLockHelper.setLockEnabledCached(getApplication(), dash.settings.biometricLockEnabled)
+                BukasWidgetProvider.requestUpdate(getApplication())
                 ReminderScheduler.scheduleDaily(
                     getApplication(),
                     dash.settings.reminderEnabled,
@@ -428,6 +435,94 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     onDone()
                 }
                 .onFailure { showMessage(it.message ?: "Gagal menghapus cicilan") }
+        }
+    }
+
+    fun saveRecurringBill(
+        existingId: String?,
+        serviceId: String,
+        title: String,
+        category: String,
+        amount: Long,
+        dueDayOfMonth: Int,
+        walletId: String?,
+        note: String,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                if (existingId == null) {
+                    repo.createRecurringBill(serviceId, title, category, amount, dueDayOfMonth, walletId, note)
+                } else {
+                    repo.updateRecurringBill(existingId, serviceId, title, category, amount, dueDayOfMonth, walletId, note, true)
+                }
+            }.onSuccess {
+                showMessage("Tagihan rutin disimpan")
+                onDone()
+            }.onFailure {
+                showMessage(it.message ?: "Gagal menyimpan tagihan rutin")
+            }
+        }
+    }
+
+    fun payRecurringBill(
+        billId: String,
+        paidAmount: Long,
+        affectWallet: Boolean,
+        walletId: String?,
+        note: String,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                repo.payRecurringBill(
+                    billId = billId,
+                    paidAmount = paidAmount,
+                    affectWallet = affectWallet,
+                    walletId = walletId,
+                    note = note
+                )
+            }.onSuccess {
+                showMessage("Tagihan rutin dibayar")
+                onDone()
+            }.onFailure {
+                showMessage(it.message ?: "Gagal membayar tagihan rutin")
+            }
+        }
+    }
+
+    fun unpayRecurringBill(billId: String) {
+        viewModelScope.launch {
+            runCatching { repo.unpayRecurringBill(billId) }
+                .onSuccess { showMessage("Pembayaran rutin dibatalkan") }
+                .onFailure { showMessage(it.message ?: "Gagal membatalkan pembayaran") }
+        }
+    }
+
+    fun deleteRecurringBill(id: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            runCatching { repo.deleteRecurringBill(id) }
+                .onSuccess {
+                    showMessage("Tagihan rutin dihapus")
+                    onDone()
+                }
+                .onFailure { showMessage(it.message ?: "Gagal menghapus tagihan rutin") }
+        }
+    }
+
+    fun setCategoryBudget(category: String, monthlyLimit: Long) {
+        viewModelScope.launch {
+            runCatching { repo.setCategoryBudget(category, monthlyLimit) }
+                .onSuccess { showMessage("Anggaran disimpan") }
+                .onFailure { showMessage(it.message ?: "Gagal menyimpan anggaran") }
+        }
+    }
+
+    fun deleteCategoryBudget(category: String) {
+        viewModelScope.launch {
+            runCatching { repo.deleteCategoryBudget(category) }
+                .onSuccess { showMessage("Anggaran dihapus") }
+                .onFailure { showMessage(it.message ?: "Gagal menghapus anggaran") }
         }
     }
 
