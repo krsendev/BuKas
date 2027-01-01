@@ -65,24 +65,15 @@ fun PartialPaymentDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = ext.mutedText
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(
-                        "25%" to (debt.remainingAmount / 4L).coerceAtLeast(1000L),
-                        "50%" to (debt.remainingAmount / 2L).coerceAtLeast(1000L),
-                        "Lunas" to debt.remainingAmount
-                    ).forEach { (label, valAmt) ->
-                        FilterChip(
-                            selected = amountText == valAmt.toString(),
-                            onClick = { amountText = valAmt.toString() },
-                            label = { Text(label) },
-                            shape = RoundedCornerShape(50)
-                        )
-                    }
-                }
                 OutlinedTextField(
                     value = amountText,
                     onValueChange = { amountText = it.filter { c -> c.isDigit() } },
                     label = { Text("Nominal dibayar (Rp)") },
+                    trailingIcon = {
+                        TextButton(onClick = { amountText = debt.remainingAmount.toString() }) {
+                            Text("Lunas", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        }
+                    },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     shape = RoundedCornerShape(10.dp),
@@ -412,7 +403,7 @@ fun TransferDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 TransactionDateField(
-                    label = "Tanggal transfer",
+                    label = "Tanggal",
                     epochDay = occurredEpochDay,
                     onEpochDayChange = { occurredEpochDay = it }
                 )

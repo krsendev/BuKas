@@ -620,7 +620,7 @@ private fun TransactionListRow(
                     }
 
                     TransactionDateField(
-                        label = "Tanggal transaksi",
+                        label = "Tanggal",
                         epochDay = editedDay,
                         onEpochDayChange = { editedDay = it }
                     )

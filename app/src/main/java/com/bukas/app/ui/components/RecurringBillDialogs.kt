@@ -1,5 +1,6 @@
 package com.bukas.app.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -187,47 +188,64 @@ fun AddEditRecurringBillSheet(
                 modifier = Modifier.fillMaxWidth()
             )
 
+            var showCategoryMenu by remember { mutableStateOf(false) }
             Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showCategoryMenu = true }
+                    .padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                listOf("Tagihan", "Hiburan", "Rumah", "Internet", "Lainnya").forEach { cat ->
-                    FilterChip(
-                        selected = category == cat,
-                        onClick = { category = cat },
-                        label = { Text(cat) },
-                        shape = RoundedCornerShape(50)
-                    )
+                Text("Kategori", style = MaterialTheme.typography.bodyMedium, color = ext.mutedText)
+                Box {
+                    Surface(
+                        onClick = { showCategoryMenu = true },
+                        shape = RoundedCornerShape(10.dp),
+                        color = ext.softBg,
+                        border = BorderStroke(1.dp, ext.border)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = category,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Icon(
+                                imageVector = AppIcons.ChevronRight,
+                                contentDescription = "Pilih kategori",
+                                tint = ext.mutedText,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+                    DropdownMenu(
+                        expanded = showCategoryMenu,
+                        onDismissRequest = { showCategoryMenu = false },
+                        containerColor = ext.cardBg
+                    ) {
+                        listOf("Tagihan", "Hiburan", "Rumah", "Internet", "Lainnya").forEach { cat ->
+                            DropdownMenuItem(
+                                text = { Text(cat) },
+                                onClick = {
+                                    category = cat
+                                    showCategoryMenu = false
+                                }
+                            )
+                        }
+                    }
                 }
             }
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Jatuh tempo bulanan", style = MaterialTheme.typography.labelMedium, color = ext.mutedText)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(
-                        onClick = { dueDay = (dueDay - 1).coerceAtLeast(1) },
-                        shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(0.dp),
-                        modifier = Modifier.size(34.dp)
-                    ) { Text("-") }
-                    Text(
-                        "Tgl $dueDay",
-                        style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.width(56.dp)
-                    )
-                    OutlinedButton(
-                        onClick = { dueDay = (dueDay + 1).coerceAtMost(31) },
-                        shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(0.dp),
-                        modifier = Modifier.size(34.dp)
-                    ) { Text("+") }
-                }
-            }
+            DayOfMonthField(
+                label = "Jatuh tempo",
+                day = dueDay,
+                onDayChange = { dueDay = it }
+            )
 
             if (wallets.isNotEmpty()) {
                 Row(

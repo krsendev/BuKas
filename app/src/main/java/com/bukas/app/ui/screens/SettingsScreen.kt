@@ -8,6 +8,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -119,53 +121,20 @@ fun SettingsScreen(
                         )
                     }
                     HorizontalDivider(color = ext.border)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)
-                    ) {
-                        Text("Tanggal gajian", style = MaterialTheme.typography.bodyMedium)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(
-                                onClick = { onUpdateSettings { it.copy(paydayOfMonth = (it.paydayOfMonth - 1).coerceAtLeast(1)) } },
-                                modifier = Modifier.size(40.dp)
-                            ) { Text("−", style = MaterialTheme.typography.titleLarge) }
-                            Text(
-                                "${settings.paydayOfMonth}",
-                                style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum", fontWeight = FontWeight.Bold),
-                                modifier = Modifier.widthIn(min = 48.dp),
-                                textAlign = TextAlign.Center
-                            )
-                            IconButton(
-                                onClick = { onUpdateSettings { it.copy(paydayOfMonth = (it.paydayOfMonth + 1).coerceAtMost(31)) } },
-                                modifier = Modifier.size(40.dp)
-                            ) { Text("+", style = MaterialTheme.typography.titleLarge) }
-                        }
-                    }
+                    DayOfMonthField(
+                        label = "Tanggal gajian",
+                        day = settings.paydayOfMonth,
+                        onDayChange = { d -> onUpdateSettings { it.copy(paydayOfMonth = d) } },
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                    )
                     HorizontalDivider(color = ext.border)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)
-                    ) {
-                        Text("Jam pengingat", style = MaterialTheme.typography.bodyMedium)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(
-                                onClick = { onUpdateSettings { it.copy(reminderHour = (it.reminderHour - 1 + 24) % 24) } },
-                                modifier = Modifier.size(40.dp)
-                            ) { Text("−", style = MaterialTheme.typography.titleLarge) }
-                            Text(
-                                "%02d:%02d".format(settings.reminderHour, settings.reminderMinute),
-                                style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum", fontWeight = FontWeight.Bold),
-                                modifier = Modifier.widthIn(min = 48.dp),
-                                textAlign = TextAlign.Center
-                            )
-                            IconButton(
-                                onClick = { onUpdateSettings { it.copy(reminderHour = (it.reminderHour + 1) % 24) } },
-                                modifier = Modifier.size(40.dp)
-                            ) { Text("+", style = MaterialTheme.typography.titleLarge) }
-                        }
-                    }
+                    TimeOfDayField(
+                        label = "Jam pengingat",
+                        hour = settings.reminderHour,
+                        minute = settings.reminderMinute,
+                        onTimeChange = { h, m -> onUpdateSettings { it.copy(reminderHour = h, reminderMinute = m) } },
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                    )
                     HorizontalDivider(color = ext.border)
                     Box(modifier = Modifier.padding(14.dp)) {
                         OutlinedButton(
@@ -320,27 +289,93 @@ fun SettingsScreen(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Tampilan & batas pengingat", style = MaterialTheme.typography.titleMedium)
                 GroupedSurface {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Tema aplikasi", style = MaterialTheme.typography.labelMedium, color = ext.mutedText)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(ext.softBg)
+                                .padding(3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
                             listOf("SYSTEM" to "Sistem", "LIGHT" to "Terang", "DARK" to "Gelap").forEach { (k, label) ->
-                                FilterChip(
-                                    selected = settings.themeMode == k,
+                                val selected = settings.themeMode == k
+                                Surface(
                                     onClick = { onUpdateSettings { it.copy(themeMode = k) } },
-                                    label = { Text(label) },
-                                    shape = RoundedCornerShape(50)
-                                )
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (selected) ext.cardBg else Color.Transparent,
+                                    border = if (selected) BorderStroke(1.dp, ext.border) else null,
+                                    modifier = Modifier.weight(1f).height(34.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                            ),
+                                            color = if (selected) MaterialTheme.colorScheme.onSurface else ext.mutedText,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
                             }
                         }
-                        Text("Batas akumulasi", style = MaterialTheme.typography.labelMedium, color = ext.mutedText)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf(50_000L to "50rb", 100_000L to "100rb", 250_000L to "250rb", 500_000L to "500rb").forEach { (amt, label) ->
-                                FilterChip(
-                                    selected = settings.microDebtThreshold == amt,
-                                    onClick = { onUpdateSettings { it.copy(microDebtThreshold = amt) } },
-                                    label = { Text(label) },
-                                    shape = RoundedCornerShape(50)
-                                )
+                        var showThresholdMenu by remember { mutableStateOf(false) }
+                        val thresholdOptions = listOf(50_000L to "Rp50rb", 100_000L to "Rp100rb", 250_000L to "Rp250rb", 500_000L to "Rp500rb")
+                        val currentThresholdLabel = thresholdOptions.firstOrNull { it.first == settings.microDebtThreshold }?.second
+                            ?: Formatters.rupiahCompact(settings.microDebtThreshold)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showThresholdMenu = true },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Batas akumulasi", style = MaterialTheme.typography.bodyMedium, color = ext.mutedText)
+                            Box {
+                                Surface(
+                                    onClick = { showThresholdMenu = true },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = ext.softBg,
+                                    border = BorderStroke(1.dp, ext.border)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = currentThresholdLabel,
+                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Icon(
+                                            imageVector = AppIcons.ChevronRight,
+                                            contentDescription = "Pilih batas akumulasi",
+                                            tint = ext.mutedText,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                }
+                                DropdownMenu(
+                                    expanded = showThresholdMenu,
+                                    onDismissRequest = { showThresholdMenu = false },
+                                    containerColor = ext.cardBg
+                                ) {
+                                    thresholdOptions.forEach { (amt, label) ->
+                                        DropdownMenuItem(
+                                            text = { Text(label) },
+                                            onClick = {
+                                                showThresholdMenu = false
+                                                onUpdateSettings { it.copy(microDebtThreshold = amt) }
+                                            }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

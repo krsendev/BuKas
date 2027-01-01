@@ -459,6 +459,7 @@ fun BukasDatePickerDialog(
     onDismiss: () -> Unit,
     onSelect: (Long) -> Unit
 ) {
+    val pickerColors = DatePickerDefaults.colors(containerColor = BukasThemeDefaults.colors.cardBg)
     val initialUtcMs = remember(initialEpochDay) {
         LocalDate.ofEpochDay(initialEpochDay)
             .atStartOfDay(ZoneOffset.UTC)
@@ -468,6 +469,7 @@ fun BukasDatePickerDialog(
     val datePickerState = rememberDatePickerState(initialSelectedDateMillis = initialUtcMs)
     DatePickerDialog(
         onDismissRequest = onDismiss,
+        colors = pickerColors,
         confirmButton = {
             Button(
                 onClick = {
@@ -490,7 +492,7 @@ fun BukasDatePickerDialog(
             TextButton(onClick = onDismiss) { Text("Batal") }
         }
     ) {
-        DatePicker(state = datePickerState)
+        DatePicker(state = datePickerState, colors = pickerColors)
     }
 }
 
@@ -502,56 +504,47 @@ fun TransactionDateField(
     modifier: Modifier = Modifier
 ) {
     val ext = BukasThemeDefaults.colors
-    val today = remember { LocalDate.now().toEpochDay() }
-    val yesterday = today - 1L
-    val isCustom = epochDay != today && epochDay != yesterday
     var showPicker by remember { mutableStateOf(false) }
 
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable { showPicker = true }
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = ext.mutedText
+        )
+        Surface(
+            onClick = { showPicker = true },
+            shape = RoundedCornerShape(10.dp),
+            color = ext.softBg,
+            border = BorderStroke(1.dp, ext.border)
         ) {
-            Text(label, style = MaterialTheme.typography.labelMedium, color = ext.mutedText)
-            Text(
-                text = Formatters.dateId(epochDay),
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    fontFeatureSettings = "tnum"
-                ),
-                color = MaterialTheme.colorScheme.onSurface
-            )
-        }
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            FilterChip(
-                selected = epochDay == today,
-                onClick = { onEpochDayChange(today) },
-                label = { Text("Hari ini") },
-                shape = RoundedCornerShape(50)
-            )
-            FilterChip(
-                selected = epochDay == yesterday,
-                onClick = { onEpochDayChange(yesterday) },
-                label = { Text("Kemarin") },
-                shape = RoundedCornerShape(50)
-            )
-            FilterChip(
-                selected = isCustom,
-                onClick = { showPicker = true },
-                leadingIcon = {
-                    Icon(
-                        imageVector = AppIcons.Calendar,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp)
-                    )
-                },
-                label = { Text(if (isCustom) Formatters.dateShortId(epochDay) else "Pilih") },
-                shape = RoundedCornerShape(50)
-            )
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = AppIcons.Calendar,
+                    contentDescription = "Pilih tanggal",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(15.dp)
+                )
+                Text(
+                    text = Formatters.dateSlashId(epochDay),
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
         }
     }
 
@@ -560,6 +553,273 @@ fun TransactionDateField(
             initialEpochDay = epochDay,
             onDismiss = { showPicker = false },
             onSelect = onEpochDayChange
+        )
+    }
+}
+
+@Composable
+fun OptionalDateField(
+    label: String,
+    epochDay: Long?,
+    onEpochDayChange: (Long?) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val ext = BukasThemeDefaults.colors
+    var showPicker by remember { mutableStateOf(false) }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable { showPicker = true }
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = ext.mutedText
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Surface(
+                onClick = { showPicker = true },
+                shape = RoundedCornerShape(10.dp),
+                color = ext.softBg,
+                border = BorderStroke(1.dp, ext.border)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = AppIcons.Calendar,
+                        contentDescription = "Pilih tanggal",
+                        tint = if (epochDay != null) MaterialTheme.colorScheme.primary else ext.mutedText,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = if (epochDay != null) Formatters.dateSlashId(epochDay) else "Tanpa",
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = if (epochDay != null) MaterialTheme.colorScheme.onSurface else ext.mutedText
+                    )
+                }
+            }
+            if (epochDay != null) {
+                IconButton(
+                    onClick = { onEpochDayChange(null) },
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Icon(
+                        imageVector = AppIcons.Close,
+                        contentDescription = "Hapus tanggal",
+                        tint = ext.mutedText,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
+        }
+    }
+
+    if (showPicker) {
+        BukasDatePickerDialog(
+            initialEpochDay = epochDay ?: LocalDate.now().plusDays(7).toEpochDay(),
+            onDismiss = { showPicker = false },
+            onSelect = { onEpochDayChange(it) }
+        )
+    }
+}
+
+@Composable
+fun DayOfMonthField(
+    label: String,
+    day: Int,
+    onDayChange: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val ext = BukasThemeDefaults.colors
+    var showPicker by remember { mutableStateOf(false) }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable { showPicker = true }
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = ext.mutedText
+        )
+        Surface(
+            onClick = { showPicker = true },
+            shape = RoundedCornerShape(10.dp),
+            color = ext.softBg,
+            border = BorderStroke(1.dp, ext.border)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = AppIcons.Calendar,
+                    contentDescription = "Pilih tanggal",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(15.dp)
+                )
+                Text(
+                    text = "Tgl $day",
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+    }
+
+    if (showPicker) {
+        AlertDialog(
+            onDismissRequest = { showPicker = false },
+            shape = RoundedCornerShape(20.dp),
+            containerColor = ext.cardBg,
+            title = { Text(label) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (week in 0 until 5) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            for (col in 1..7) {
+                                val d = week * 7 + col
+                                if (d <= 31) {
+                                    val selected = d == day
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(
+                                                if (selected) MaterialTheme.colorScheme.primary
+                                                else Color.Transparent
+                                            )
+                                            .clickable {
+                                                onDayChange(d)
+                                                showPicker = false
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = d.toString(),
+                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                } else {
+                                    Spacer(Modifier.size(36.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showPicker = false }) { Text("Batal") }
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TimeOfDayField(
+    label: String,
+    hour: Int,
+    minute: Int,
+    onTimeChange: (Int, Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val ext = BukasThemeDefaults.colors
+    var showPicker by remember { mutableStateOf(false) }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable { showPicker = true }
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = ext.mutedText
+        )
+        Surface(
+            onClick = { showPicker = true },
+            shape = RoundedCornerShape(10.dp),
+            color = ext.softBg,
+            border = BorderStroke(1.dp, ext.border)
+        ) {
+            Text(
+                text = "%02d:%02d".format(hour, minute),
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+            )
+        }
+    }
+
+    if (showPicker) {
+        val timeState = rememberTimePickerState(
+            initialHour = hour.coerceIn(0, 23),
+            initialMinute = minute.coerceIn(0, 59),
+            is24Hour = true
+        )
+        AlertDialog(
+            onDismissRequest = { showPicker = false },
+            shape = RoundedCornerShape(20.dp),
+            containerColor = ext.cardBg,
+            title = { Text(label) },
+            text = {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    TimePicker(state = timeState)
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onTimeChange(timeState.hour, timeState.minute)
+                        showPicker = false
+                    },
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("Pilih", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPicker = false }) { Text("Batal") }
+            }
         )
     }
 }

@@ -31,5 +31,6 @@ class FormattersTest {
         assertEquals("28 Des", Formatters.dayMonthId(sameYearDay))
         assertEquals("28 Des", Formatters.dateShortId(sameYearDay, todayYear = 2026))
         assertEquals("25 Jan 2027", Formatters.dateShortId(nextYearDay, todayYear = 2026))
+        assertEquals("27/1/2026", Formatters.dateSlashId(LocalDate.of(2026, 1, 27).toEpochDay()))
     }
 }

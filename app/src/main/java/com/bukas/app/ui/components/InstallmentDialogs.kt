@@ -85,7 +85,13 @@ fun AddEditInstallmentSheet(
     var tenorMonths by remember { mutableIntStateOf(defaultTenor) }
     var customTenorText by remember { mutableStateOf(defaultTenor.toString()) }
     var dueDay by remember { mutableIntStateOf(existing?.dueDayOfMonth ?: initialBrand.defaultDueDay) }
-    var nextBillYm by remember { mutableStateOf(YearMonth.now()) }
+    var nextDueEpochDay by remember {
+        mutableLongStateOf(
+            YearMonth.now()
+                .atDay(initialBrand.defaultDueDay.coerceIn(1, YearMonth.now().lengthOfMonth()))
+                .toEpochDay()
+        )
+    }
     var alreadyPaidCount by remember { mutableIntStateOf(if (!isEdit && initialOngoingMode) 1 else 0) }
     var note by remember { mutableStateOf(existing?.note ?: "") }
     var validationError by remember { mutableStateOf<String?>(null) }
@@ -117,7 +123,7 @@ fun AddEditInstallmentSheet(
             base * remainingCountPreview
         }
     }
-    val nextDueEpochPreview = nextBillYm.atDay(dueDay.coerceIn(1, nextBillYm.lengthOfMonth())).toEpochDay()
+    val nextDueEpochPreview = nextDueEpochDay
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -204,7 +210,11 @@ fun AddEditInstallmentSheet(
                             category = cat
                             val first = InstallmentProviders.forCategory(cat).first()
                             selectedBrand = first
-                            if (!isEdit) dueDay = first.defaultDueDay
+                            if (!isEdit) {
+                                dueDay = first.defaultDueDay
+                                val ym = YearMonth.from(LocalDate.ofEpochDay(nextDueEpochDay))
+                                nextDueEpochDay = ym.atDay(first.defaultDueDay.coerceIn(1, ym.lengthOfMonth())).toEpochDay()
+                            }
                         },
                         shape = RoundedCornerShape(8.dp),
                         color = if (selected) ext.cardBg else Color.Transparent,
@@ -230,7 +240,11 @@ fun AddEditInstallmentSheet(
                 selectedId = selectedBrand.id,
                 onSelect = { brand ->
                     selectedBrand = brand
-                    if (!isEdit) dueDay = brand.defaultDueDay
+                    if (!isEdit) {
+                        dueDay = brand.defaultDueDay
+                        val ym = YearMonth.from(LocalDate.ofEpochDay(nextDueEpochDay))
+                        nextDueEpochDay = ym.atDay(brand.defaultDueDay.coerceIn(1, ym.lengthOfMonth())).toEpochDay()
+                    }
                     if (brand.id != "credit_card" && brand.id != "other") {
                         customProviderName = ""
                     }
@@ -263,30 +277,76 @@ fun AddEditInstallmentSheet(
             )
 
             if (!isEdit) {
-                // Amount mode toggle: Per bulan vs Total
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(ext.softBg)
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         listOf("MONTHLY" to "Per bulan", "TOTAL" to "Total").forEach { (key, label) ->
-                            FilterChip(
-                                selected = amountMode == key,
+                            val selected = amountMode == key
+                            Surface(
                                 onClick = { amountMode = key },
-                                label = { Text(label) },
-                                shape = RoundedCornerShape(50)
-                            )
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (selected) ext.cardBg else Color.Transparent,
+                                border = if (selected) BorderStroke(1.dp, ext.border) else null,
+                                modifier = Modifier.weight(1f).height(32.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                        ),
+                                        color = if (selected) MaterialTheme.colorScheme.onSurface else ext.mutedText,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
                         }
                     }
-                    OutlinedTextField(
-                        value = amountText,
-                        onValueChange = {
-                            amountText = it.filter { c -> c.isDigit() }
-                            validationError = null
-                        },
-                        label = { Text(if (amountMode == "MONTHLY") "Nominal per bulan (Rp)" else "Total cicilan (Rp)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = amountText,
+                            onValueChange = {
+                                amountText = it.filter { c -> c.isDigit() }
+                                validationError = null
+                            },
+                            label = { Text(if (amountMode == "MONTHLY") "Nominal / bln (Rp)" else "Total cicilan (Rp)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1.45f)
+                        )
+                        OutlinedTextField(
+                            value = customTenorText,
+                            onValueChange = { raw ->
+                                val clean = raw.filter { it.isDigit() }
+                                customTenorText = clean
+                                clean.toIntOrNull()?.let { v ->
+                                    if (v in 1..120) {
+                                        tenorMonths = if (isOngoingMode && v < 2) 2 else v
+                                        if (isOngoingMode) {
+                                            alreadyPaidCount = alreadyPaidCount.coerceIn(1, (tenorMonths - 1).coerceAtLeast(1))
+                                        } else if (alreadyPaidCount >= tenorMonths) {
+                                            alreadyPaidCount = (tenorMonths - 1).coerceAtLeast(0)
+                                        }
+                                    }
+                                }
+                            },
+                            label = { Text("Tenor (bln)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(0.85f)
+                        )
+                    }
                     // Live 2-column calculation strip
                     if (rawAmount > 0L) {
                         Row(
@@ -350,101 +410,12 @@ fun AddEditInstallmentSheet(
                     }
                 }
 
-                // Tenor presets + custom input
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Tenor (bulan)", style = MaterialTheme.typography.labelMedium, color = ext.mutedText)
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        listOf(1, 3, 6, 12, 18, 24).filter { !isOngoingMode || it >= 2 }.forEach { m ->
-                            FilterChip(
-                                selected = tenorMonths == m,
-                                onClick = {
-                                    tenorMonths = m
-                                    customTenorText = m.toString()
-                                    if (isOngoingMode) {
-                                        alreadyPaidCount = alreadyPaidCount.coerceIn(1, (m - 1).coerceAtLeast(1))
-                                    } else if (alreadyPaidCount >= m) {
-                                        alreadyPaidCount = (m - 1).coerceAtLeast(0)
-                                    }
-                                },
-                                label = { Text("${m}x") },
-                                shape = RoundedCornerShape(50)
-                            )
-                        }
-                    }
-                    OutlinedTextField(
-                        value = customTenorText,
-                        onValueChange = { raw ->
-                            val clean = raw.filter { it.isDigit() }
-                            customTenorText = clean
-                            clean.toIntOrNull()?.let { v ->
-                                if (v in 1..120) {
-                                    tenorMonths = if (isOngoingMode && v < 2) 2 else v
-                                    if (isOngoingMode) {
-                                        alreadyPaidCount = alreadyPaidCount.coerceIn(1, (tenorMonths - 1).coerceAtLeast(1))
-                                    } else if (alreadyPaidCount >= tenorMonths) {
-                                        alreadyPaidCount = (tenorMonths - 1).coerceAtLeast(0)
-                                    }
-                                }
-                            }
-                        },
-                        label = { Text("Tenor kustom (1-120 bulan)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
+                TransactionDateField(
+                    label = if (isOngoingMode) "Tagihan ke-${clampedAlreadyPaid + 1}" else "Tagihan pertama",
+                    epochDay = nextDueEpochDay,
+                    onEpochDayChange = { nextDueEpochDay = it }
+                )
 
-            // Due day of month
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Jatuh tempo bulanan", style = MaterialTheme.typography.labelMedium, color = ext.mutedText)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedButton(
-                            onClick = { dueDay = (dueDay - 1).coerceAtLeast(1) },
-                            shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(0.dp),
-                            modifier = Modifier.size(34.dp)
-                        ) { Text("-") }
-                        Text(
-                            text = "Tgl $dueDay",
-                            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.width(56.dp)
-                        )
-                        OutlinedButton(
-                            onClick = { dueDay = (dueDay + 1).coerceAtMost(31) },
-                            shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(0.dp),
-                            modifier = Modifier.size(34.dp)
-                        ) { Text("+") }
-                    }
-                }
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    listOf(1, 5, 10, 15, 25).forEach { d ->
-                        FilterChip(
-                            selected = dueDay == d,
-                            onClick = { dueDay = d },
-                            label = { Text("Tgl $d") },
-                            shape = RoundedCornerShape(50)
-                        )
-                    }
-                }
-            }
-
-            if (!isEdit) {
-                val nowYm = remember { YearMonth.now() }
                 if (isOngoingMode && safeTenor > 1) {
                     Column(
                         modifier = Modifier
@@ -452,7 +423,7 @@ fun AddEditInstallmentSheet(
                             .clip(RoundedCornerShape(12.dp))
                             .background(ext.softBg)
                             .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -491,67 +462,18 @@ fun AddEditInstallmentSheet(
                             )
                         }
                         Text(
-                            text = "Tagihan ke-${clampedAlreadyPaid + 1}: ${Formatters.dateId(nextDueEpochPreview)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
                             text = "Cicilan ke-1 s/d ke-$clampedAlreadyPaid ditandai lunas tanpa memotong saldo dompet.",
                             style = MaterialTheme.typography.labelSmall,
                             color = ext.mutedText
                         )
                     }
                 }
-
-                // Month-year selector for next unpaid bill (or first bill)
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = if (isOngoingMode) "Tagihan ke-${clampedAlreadyPaid + 1}" else "Tagihan pertama",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = ext.mutedText
-                        )
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FilterChip(
-                                selected = nextBillYm == nowYm,
-                                onClick = { nextBillYm = nowYm },
-                                label = { Text("Bulan ini") },
-                                shape = RoundedCornerShape(50)
-                            )
-                            FilterChip(
-                                selected = nextBillYm == nowYm.plusMonths(1),
-                                onClick = { nextBillYm = nowYm.plusMonths(1) },
-                                label = { Text("Bulan depan") },
-                                shape = RoundedCornerShape(50)
-                            )
-                        }
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(ext.softBg)
-                            .padding(horizontal = 6.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        IconButton(onClick = { nextBillYm = nextBillYm.minusMonths(1) }, modifier = Modifier.size(36.dp)) {
-                            Icon(AppIcons.ChevronLeft, contentDescription = "Bulan sebelumnya", modifier = Modifier.size(18.dp))
-                        }
-                        Text(
-                            text = Formatters.monthYearId(nextBillYm.year, nextBillYm.monthValue),
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        IconButton(onClick = { nextBillYm = nextBillYm.plusMonths(1) }, modifier = Modifier.size(36.dp)) {
-                            Icon(AppIcons.ChevronRight, contentDescription = "Bulan berikutnya", modifier = Modifier.size(18.dp))
-                        }
-                    }
-                }
+            } else {
+                DayOfMonthField(
+                    label = "Jatuh tempo",
+                    day = dueDay,
+                    onDayChange = { dueDay = it }
+                )
             }
 
             OutlinedTextField(
@@ -593,6 +515,7 @@ fun AddEditInstallmentSheet(
                             validationError = "Cicilan berjalan minimal tenor 2 bulan"
                             return@Button
                         }
+                        val pickedDate = LocalDate.ofEpochDay(nextDueEpochDay)
                         onCreate(
                             selectedBrand.id,
                             finalProviderName,
@@ -600,9 +523,9 @@ fun AddEditInstallmentSheet(
                             computedTotal,
                             computedMonthly,
                             safeTenor,
-                            dueDay,
-                            nextBillYm.year,
-                            nextBillYm.monthValue,
+                            pickedDate.dayOfMonth,
+                            pickedDate.year,
+                            pickedDate.monthValue,
                             if (isOngoingMode) clampedAlreadyPaid else 0,
                             note.trim()
                         )

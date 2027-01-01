@@ -8,6 +8,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -18,6 +19,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -71,7 +74,6 @@ fun QuickCaptureSheet(
     var selectedWalletId by remember { mutableStateOf(wallets.firstOrNull { it.isDefault }?.id ?: wallets.firstOrNull()?.id) }
     var occurredEpochDay by remember { mutableLongStateOf(today) }
     var dueDateEpochDay by remember { mutableStateOf<Long?>(null) }
-    var showDueDatePicker by remember { mutableStateOf(false) }
     var affectWallet by remember { mutableStateOf(true) }
     var splitSelfText by remember { mutableStateOf("") }
     var receiptPath by remember { mutableStateOf<String?>(null) }
@@ -198,41 +200,24 @@ fun QuickCaptureSheet(
                 }
             }
 
-            if (rawInput.isBlank()) {
-                val examples = listOf(
-                    "kopi 28rb gopay",
-                    "gajian 5jt masuk bca",
-                    "ditalangin Raka 45rb sate bayar gajian",
-                    "pinjemin Dika 150rb"
-                )
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    examples.forEach { ex ->
-                        SuggestionChip(
-                            onClick = {
-                                userEditedManually = false
-                                rawInput = ex
-                            },
-                            label = { Text(ex, style = MaterialTheme.typography.labelSmall) },
-                            shape = RoundedCornerShape(50)
-                        )
-                    }
-                }
-            }
-
             HorizontalDivider(color = ext.border)
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(ext.softBg)
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
             ) {
-                QuickIntent.entries.forEach { item ->
-                    FilterChip(
-                        selected = intent == item,
+                listOf(
+                    QuickIntent.EXPENSE to "Keluar",
+                    QuickIntent.INCOME to "Masuk",
+                    QuickIntent.I_OWE to "Hutang",
+                    QuickIntent.OWED_TO_ME to "Piutang"
+                ).forEach { (item, label) ->
+                    val selected = intent == item
+                    Surface(
                         onClick = {
                             userEditedManually = true
                             intent = item
@@ -240,9 +225,23 @@ fun QuickCaptureSheet(
                                 affectWallet = true
                             }
                         },
-                        label = { Text(item.label) },
-                        shape = RoundedCornerShape(50)
-                    )
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (selected) ext.cardBg else Color.Transparent,
+                        border = if (selected) BorderStroke(1.dp, ext.border) else null,
+                        modifier = Modifier.weight(1f).height(34.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                ),
+                                color = if (selected) MaterialTheme.colorScheme.onSurface else ext.mutedText,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
                 }
             }
 
@@ -315,60 +314,14 @@ fun QuickCaptureSheet(
                     }
                 }
 
-                Text("Jatuh tempo", style = MaterialTheme.typography.labelMedium, color = ext.mutedText)
-                val paydayEpoch = remember(today, paydayOfMonth) {
-                    val d = LocalDate.ofEpochDay(today)
-                    val maxThis = d.lengthOfMonth()
-                    val candidate = d.withDayOfMonth(paydayOfMonth.coerceIn(1, maxThis))
-                    if (!candidate.isBefore(d)) candidate.toEpochDay()
-                    else {
-                        val next = d.plusMonths(1)
-                        next.withDayOfMonth(paydayOfMonth.coerceIn(1, next.lengthOfMonth())).toEpochDay()
+                OptionalDateField(
+                    label = "Jatuh tempo",
+                    epochDay = dueDateEpochDay,
+                    onEpochDayChange = {
+                        userEditedManually = true
+                        dueDateEpochDay = it
                     }
-                }
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    listOf(
-                        "Tanpa" to null,
-                        "Besok" to (today + 1),
-                        "3 hari" to (today + 3),
-                        "7 hari" to (today + 7),
-                        "Gajian" to paydayEpoch
-                    ).forEach { (label, epoch) ->
-                        FilterChip(
-                            selected = dueDateEpochDay == epoch,
-                            onClick = {
-                                userEditedManually = true
-                                dueDateEpochDay = epoch
-                            },
-                            label = { Text(label) },
-                            shape = RoundedCornerShape(50)
-                        )
-                    }
-                    val presetDueSet = setOf(null, today + 1, today + 3, today + 7, paydayEpoch)
-                    val customDue = dueDateEpochDay != null && dueDateEpochDay !in presetDueSet
-                    FilterChip(
-                        selected = customDue,
-                        onClick = { showDueDatePicker = true },
-                        leadingIcon = {
-                            Icon(AppIcons.Calendar, contentDescription = null, modifier = Modifier.size(14.dp))
-                        },
-                        label = { Text(if (customDue) Formatters.dateShortId(dueDateEpochDay!!) else "Pilih") },
-                        shape = RoundedCornerShape(50)
-                    )
-                }
-                if (showDueDatePicker) {
-                    BukasDatePickerDialog(
-                        initialEpochDay = dueDateEpochDay ?: (today + 7),
-                        onDismiss = { showDueDatePicker = false },
-                        onSelect = {
-                            userEditedManually = true
-                            dueDateEpochDay = it
-                        }
-                    )
-                }
+                )
 
                 if (intent == QuickIntent.OWED_TO_ME) {
                     OutlinedTextField(
@@ -416,7 +369,7 @@ fun QuickCaptureSheet(
             }
 
             TransactionDateField(
-                label = "Tanggal transaksi",
+                label = "Tanggal",
                 epochDay = occurredEpochDay,
                 onEpochDayChange = { occurredEpochDay = it }
             )

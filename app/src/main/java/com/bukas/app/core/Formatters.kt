@@ -62,6 +62,11 @@ object Formatters {
         return "${d.dayOfMonth} ${MONTHS_ID[d.monthValue]} ${d.year}"
     }
 
+    fun dateSlashId(epochDay: Long): String {
+        val d = LocalDate.ofEpochDay(epochDay)
+        return "${d.dayOfMonth}/${d.monthValue}/${d.year}"
+    }
+
     fun dayMonthId(epochDay: Long): String {
         val d = LocalDate.ofEpochDay(epochDay)
         return "${d.dayOfMonth} ${MONTHS_ID[d.monthValue]}"
