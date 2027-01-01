@@ -26,11 +26,13 @@ import androidx.compose.ui.unit.dp
 import com.bukas.app.core.*
 import com.bukas.app.ui.theme.BukasThemeDefaults
 import java.time.LocalDate
+import java.time.YearMonth
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddEditInstallmentSheet(
     existing: InstallmentPlanDto? = null,
+    initialOngoingMode: Boolean = false,
     initialTitle: String = "",
     initialMonthlyAmount: Long? = null,
     initialTenorMonths: Int? = null,
@@ -72,13 +74,19 @@ fun AddEditInstallmentSheet(
         )
     }
     var title by remember { mutableStateOf(existing?.title ?: initialTitle) }
+    var isOngoingMode by remember { mutableStateOf(!isEdit && initialOngoingMode) }
     var amountMode by remember { mutableStateOf("MONTHLY") } // MONTHLY | TOTAL
     var amountText by remember { mutableStateOf(if (existing == null && initialMonthlyAmount != null && initialMonthlyAmount > 0L) initialMonthlyAmount.toString() else "") }
-    var tenorMonths by remember { mutableIntStateOf(existing?.tenorMonths ?: initialTenorMonths ?: 6) }
-    var customTenorText by remember { mutableStateOf((existing?.tenorMonths ?: initialTenorMonths ?: 6).toString()) }
+    val defaultTenor = if (!isEdit && initialOngoingMode) {
+        (initialTenorMonths ?: 12).coerceAtLeast(2)
+    } else {
+        existing?.tenorMonths ?: initialTenorMonths ?: 6
+    }
+    var tenorMonths by remember { mutableIntStateOf(defaultTenor) }
+    var customTenorText by remember { mutableStateOf(defaultTenor.toString()) }
     var dueDay by remember { mutableIntStateOf(existing?.dueDayOfMonth ?: initialBrand.defaultDueDay) }
-    var startNextMonth by remember { mutableStateOf(false) }
-    var alreadyPaidCount by remember { mutableIntStateOf(0) }
+    var nextBillYm by remember { mutableStateOf(YearMonth.now()) }
+    var alreadyPaidCount by remember { mutableIntStateOf(if (!isEdit && initialOngoingMode) 1 else 0) }
     var note by remember { mutableStateOf(existing?.note ?: "") }
     var validationError by remember { mutableStateOf<String?>(null) }
 
@@ -94,7 +102,22 @@ fun AddEditInstallmentSheet(
         amountMode == "MONTHLY" -> rawAmount * safeTenor
         else -> rawAmount
     }
-    val clampedAlreadyPaid = alreadyPaidCount.coerceIn(0, (safeTenor - 1).coerceAtLeast(0))
+    val minPaid = if (isOngoingMode && safeTenor > 1) 1 else 0
+    val clampedAlreadyPaid = if (isOngoingMode) {
+        alreadyPaidCount.coerceIn(minPaid, (safeTenor - 1).coerceAtLeast(0))
+    } else {
+        0
+    }
+    val remainingCountPreview = (safeTenor - clampedAlreadyPaid).coerceAtLeast(1)
+    val remainingAmountPreview = when {
+        computedTotal <= 0L -> 0L
+        clampedAlreadyPaid == 0 -> computedTotal
+        else -> {
+            val base = computedTotal / safeTenor
+            base * remainingCountPreview
+        }
+    }
+    val nextDueEpochPreview = nextBillYm.atDay(dueDay.coerceIn(1, nextBillYm.lengthOfMonth())).toEpochDay()
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -112,10 +135,58 @@ fun AddEditInstallmentSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
-                text = if (isEdit) "Edit cicilan" else "Tambah cicilan",
+                text = when {
+                    isEdit -> "Edit cicilan"
+                    isOngoingMode -> "Catat cicilan berjalan"
+                    else -> "Tambah cicilan"
+                },
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface
             )
+
+            if (!isEdit) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(ext.softBg)
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf(false to "Cicilan baru", true to "Sudah berjalan").forEach { (ongoing, label) ->
+                        val selected = isOngoingMode == ongoing
+                        Surface(
+                            onClick = {
+                                isOngoingMode = ongoing
+                                if (ongoing) {
+                                    if (tenorMonths < 2) {
+                                        tenorMonths = 2
+                                        customTenorText = "2"
+                                    }
+                                    alreadyPaidCount = alreadyPaidCount.coerceIn(1, (tenorMonths - 1).coerceAtLeast(1))
+                                } else {
+                                    alreadyPaidCount = 0
+                                }
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (selected) ext.cardBg else Color.Transparent,
+                            border = if (selected) BorderStroke(1.dp, ext.border) else null,
+                            modifier = Modifier.weight(1f).height(34.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                    ),
+                                    color = if (selected) MaterialTheme.colorScheme.onSurface else ext.mutedText,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
 
             // Provider category segmented tabs
             Row(
@@ -238,9 +309,13 @@ fun AddEditInstallmentSheet(
                             Box(modifier = Modifier.width(1.dp).height(26.dp).background(ext.border))
                             Spacer(Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Total $safeTenor bln", style = MaterialTheme.typography.labelSmall, color = ext.mutedText)
+                                Text(
+                                    text = if (isOngoingMode) "Sisa ${remainingCountPreview}x" else "Total $safeTenor bln",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ext.mutedText
+                                )
                                 RupiahText(
-                                    amount = computedTotal,
+                                    amount = if (isOngoingMode) remainingAmountPreview else computedTotal,
                                     blurred = false,
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                     color = MaterialTheme.colorScheme.primary
@@ -282,13 +357,17 @@ fun AddEditInstallmentSheet(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        listOf(1, 3, 6, 12, 18, 24).forEach { m ->
+                        listOf(1, 3, 6, 12, 18, 24).filter { !isOngoingMode || it >= 2 }.forEach { m ->
                             FilterChip(
                                 selected = tenorMonths == m,
                                 onClick = {
                                     tenorMonths = m
                                     customTenorText = m.toString()
-                                    if (alreadyPaidCount >= m) alreadyPaidCount = (m - 1).coerceAtLeast(0)
+                                    if (isOngoingMode) {
+                                        alreadyPaidCount = alreadyPaidCount.coerceIn(1, (m - 1).coerceAtLeast(1))
+                                    } else if (alreadyPaidCount >= m) {
+                                        alreadyPaidCount = (m - 1).coerceAtLeast(0)
+                                    }
                                 },
                                 label = { Text("${m}x") },
                                 shape = RoundedCornerShape(50)
@@ -302,8 +381,12 @@ fun AddEditInstallmentSheet(
                             customTenorText = clean
                             clean.toIntOrNull()?.let { v ->
                                 if (v in 1..120) {
-                                    tenorMonths = v
-                                    if (alreadyPaidCount >= v) alreadyPaidCount = (v - 1).coerceAtLeast(0)
+                                    tenorMonths = if (isOngoingMode && v < 2) 2 else v
+                                    if (isOngoingMode) {
+                                        alreadyPaidCount = alreadyPaidCount.coerceIn(1, (tenorMonths - 1).coerceAtLeast(1))
+                                    } else if (alreadyPaidCount >= tenorMonths) {
+                                        alreadyPaidCount = (tenorMonths - 1).coerceAtLeast(0)
+                                    }
                                 }
                             }
                         },
@@ -361,58 +444,111 @@ fun AddEditInstallmentSheet(
             }
 
             if (!isEdit) {
-                // First unpaid month toggle
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Tagihan berikutnya", style = MaterialTheme.typography.labelMedium, color = ext.mutedText)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(
-                            selected = !startNextMonth,
-                            onClick = { startNextMonth = false },
-                            label = { Text("Bulan ini") },
-                            shape = RoundedCornerShape(50)
+                val nowYm = remember { YearMonth.now() }
+                if (isOngoingMode && safeTenor > 1) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(ext.softBg)
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Sudah dibayar", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedButton(
+                                    onClick = { alreadyPaidCount = (alreadyPaidCount - 1).coerceAtLeast(1) },
+                                    enabled = clampedAlreadyPaid > 1,
+                                    shape = RoundedCornerShape(8.dp),
+                                    contentPadding = PaddingValues(0.dp),
+                                    modifier = Modifier.size(34.dp)
+                                ) { Text("-") }
+                                Text(
+                                    text = "$clampedAlreadyPaid/$safeTenor",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.width(60.dp)
+                                )
+                                OutlinedButton(
+                                    onClick = { alreadyPaidCount = (alreadyPaidCount + 1).coerceAtMost(safeTenor - 1) },
+                                    enabled = clampedAlreadyPaid < safeTenor - 1,
+                                    shape = RoundedCornerShape(8.dp),
+                                    contentPadding = PaddingValues(0.dp),
+                                    modifier = Modifier.size(34.dp)
+                                ) { Text("+") }
+                            }
+                        }
+                        if (rawAmount > 0L) {
+                            Text(
+                                text = "Sisa ${remainingCountPreview}x (${Formatters.rupiah(remainingAmountPreview)})",
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Text(
+                            text = "Tagihan ke-${clampedAlreadyPaid + 1}: ${Formatters.dateId(nextDueEpochPreview)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
-                        FilterChip(
-                            selected = startNextMonth,
-                            onClick = { startNextMonth = true },
-                            label = { Text("Bulan depan") },
-                            shape = RoundedCornerShape(50)
+                        Text(
+                            text = "Cicilan ke-1 s/d ke-$clampedAlreadyPaid ditandai lunas tanpa memotong saldo dompet.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ext.mutedText
                         )
                     }
                 }
 
-                // Already paid stepper
-                if (safeTenor > 1) {
+                // Month-year selector for next unpaid bill (or first bill)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Sudah dibayar", style = MaterialTheme.typography.labelMedium, color = ext.mutedText)
+                        Text(
+                            text = if (isOngoingMode) "Tagihan ke-${clampedAlreadyPaid + 1}" else "Tagihan pertama",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ext.mutedText
+                        )
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedButton(
-                                onClick = { alreadyPaidCount = (alreadyPaidCount - 1).coerceAtLeast(0) },
-                                enabled = clampedAlreadyPaid > 0,
-                                shape = RoundedCornerShape(8.dp),
-                                contentPadding = PaddingValues(0.dp),
-                                modifier = Modifier.size(34.dp)
-                            ) { Text("-") }
-                            Text(
-                                text = "$clampedAlreadyPaid/$safeTenor",
-                                style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.width(56.dp)
+                            FilterChip(
+                                selected = nextBillYm == nowYm,
+                                onClick = { nextBillYm = nowYm },
+                                label = { Text("Bulan ini") },
+                                shape = RoundedCornerShape(50)
                             )
-                            OutlinedButton(
-                                onClick = { alreadyPaidCount = (alreadyPaidCount + 1).coerceAtMost(safeTenor - 1) },
-                                enabled = clampedAlreadyPaid < safeTenor - 1,
-                                shape = RoundedCornerShape(8.dp),
-                                contentPadding = PaddingValues(0.dp),
-                                modifier = Modifier.size(34.dp)
-                            ) { Text("+") }
+                            FilterChip(
+                                selected = nextBillYm == nowYm.plusMonths(1),
+                                onClick = { nextBillYm = nowYm.plusMonths(1) },
+                                label = { Text("Bulan depan") },
+                                shape = RoundedCornerShape(50)
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(ext.softBg)
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        IconButton(onClick = { nextBillYm = nextBillYm.minusMonths(1) }, modifier = Modifier.size(36.dp)) {
+                            Icon(AppIcons.ChevronLeft, contentDescription = "Bulan sebelumnya", modifier = Modifier.size(18.dp))
+                        }
+                        Text(
+                            text = Formatters.monthYearId(nextBillYm.year, nextBillYm.monthValue),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        IconButton(onClick = { nextBillYm = nextBillYm.plusMonths(1) }, modifier = Modifier.size(36.dp)) {
+                            Icon(AppIcons.ChevronRight, contentDescription = "Bulan berikutnya", modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -453,8 +589,10 @@ fun AddEditInstallmentSheet(
                             validationError = "Masukkan nominal cicilan lebih dari 0"
                             return@Button
                         }
-                        val todayDate = LocalDate.now()
-                        val targetYm = if (startNextMonth) todayDate.plusMonths(1) else todayDate
+                        if (isOngoingMode && safeTenor < 2) {
+                            validationError = "Cicilan berjalan minimal tenor 2 bulan"
+                            return@Button
+                        }
                         onCreate(
                             selectedBrand.id,
                             finalProviderName,
@@ -463,9 +601,9 @@ fun AddEditInstallmentSheet(
                             computedMonthly,
                             safeTenor,
                             dueDay,
-                            targetYm.year,
-                            targetYm.monthValue,
-                            clampedAlreadyPaid,
+                            nextBillYm.year,
+                            nextBillYm.monthValue,
+                            if (isOngoingMode) clampedAlreadyPaid else 0,
                             note.trim()
                         )
                     }
@@ -474,7 +612,11 @@ fun AddEditInstallmentSheet(
                 modifier = Modifier.fillMaxWidth().height(48.dp)
             ) {
                 Text(
-                    text = if (isEdit) "Simpan perubahan" else "Simpan cicilan",
+                    text = when {
+                        isEdit -> "Simpan perubahan"
+                        isOngoingMode -> "Simpan cicilan berjalan"
+                        else -> "Simpan cicilan"
+                    },
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -488,13 +630,14 @@ fun PayInstallmentDialog(
     term: InstallmentTermDto?, // null => settle all remaining terms
     wallets: List<WalletDto>,
     onDismiss: () -> Unit,
-    onConfirmSingle: (termId: String, amount: Long, affectWallet: Boolean, walletId: String?, note: String, receiptPath: String?) -> Unit,
-    onConfirmAll: (installmentId: String, affectWallet: Boolean, walletId: String?, note: String, receiptPath: String?) -> Unit
+    onConfirmSingle: (termId: String, amount: Long, paidEpochDay: Long, affectWallet: Boolean, walletId: String?, note: String, receiptPath: String?) -> Unit,
+    onConfirmAll: (installmentId: String, paidEpochDay: Long, affectWallet: Boolean, walletId: String?, note: String, receiptPath: String?) -> Unit
 ) {
     val context = LocalContext.current
     val ext = BukasThemeDefaults.colors
     val isAll = term == null
     var amountText by remember { mutableStateOf((term?.amount ?: plan.remainingAmount).toString()) }
+    var paidEpochDay by remember { mutableLongStateOf(LocalDate.now().toEpochDay()) }
     var noteText by remember { mutableStateOf("") }
     var affectWallet by remember { mutableStateOf(true) }
     var walletId by remember { mutableStateOf(wallets.firstOrNull { it.isDefault }?.id ?: wallets.firstOrNull()?.id) }
@@ -518,7 +661,10 @@ fun PayInstallmentDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text(
                     text = "${plan.providerName} - ${plan.title}",
                     style = MaterialTheme.typography.bodySmall,
@@ -586,6 +732,11 @@ fun PayInstallmentDialog(
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
+                TransactionDateField(
+                    label = "Tanggal bayar",
+                    epochDay = paidEpochDay,
+                    onEpochDayChange = { paidEpochDay = it }
+                )
                 TextButton(onClick = { photoLauncher.launch("image/*") }) {
                     Icon(AppIcons.Camera, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
@@ -597,11 +748,11 @@ fun PayInstallmentDialog(
             Button(
                 onClick = {
                     if (isAll) {
-                        onConfirmAll(plan.id, affectWallet, walletId, noteText.trim(), receiptPath)
+                        onConfirmAll(plan.id, paidEpochDay, affectWallet, walletId, noteText.trim(), receiptPath)
                     } else {
                         val amt = amountText.toLongOrNull() ?: 0L
                         if (amt > 0L) {
-                            onConfirmSingle(term.id, amt, affectWallet, walletId, noteText.trim(), receiptPath)
+                            onConfirmSingle(term.id, amt, paidEpochDay, affectWallet, walletId, noteText.trim(), receiptPath)
                         }
                     }
                 },

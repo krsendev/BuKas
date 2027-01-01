@@ -22,9 +22,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.bukas.app.BuildConfig
 import com.bukas.app.core.*
 import com.bukas.app.ui.components.*
 import com.bukas.app.ui.theme.BukasThemeDefaults
+import com.bukas.app.update.AppUpdateState
 import kotlinx.coroutines.launch
 
 @Composable
@@ -41,6 +43,9 @@ fun SettingsScreen(
     onToggleBiometricLock: (Boolean) -> Unit = {},
     onExportPdf: () -> Unit = {},
     onExportCsv: () -> Unit = {},
+    updateState: AppUpdateState = AppUpdateState.Idle,
+    onCheckUpdates: () -> Unit = {},
+    onOpenUpdateSheet: () -> Unit = {},
     onLoadSampleData: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
@@ -421,10 +426,101 @@ fun SettingsScreen(
             }
         }
 
-        // Calm, human-language privacy footer (no developer jargon banner)
+        // Pembaruan aplikasi (GitHub Releases)
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Pembaruan aplikasi", style = MaterialTheme.typography.titleMedium)
+                GroupedSurface {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = AppIcons.Download,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Column {
+                                    Text("BuKas v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyLarge)
+                                    val sub = when (updateState) {
+                                        is AppUpdateState.Available -> "Tersedia ${updateState.release.tagName}"
+                                        is AppUpdateState.Downloading -> "Mengunduh ${updateState.release.tagName}"
+                                        is AppUpdateState.Verifying -> "Memverifikasi APK"
+                                        is AppUpdateState.ReadyToInstall -> "Siap pasang ${updateState.release.tagName}"
+                                        is AppUpdateState.NeedsInstallPermission -> "Butuh izin pemasangan"
+                                        is AppUpdateState.Checking -> "Memeriksa GitHub..."
+                                        is AppUpdateState.UpToDate -> "Sudah versi terbaru"
+                                        is AppUpdateState.Error -> "Gagal memeriksa update"
+                                        AppUpdateState.Idle -> "Cek rilis resmi GitHub"
+                                    }
+                                    Text(sub, style = MaterialTheme.typography.bodySmall, color = ext.mutedText)
+                                }
+                            }
+                            when (updateState) {
+                                is AppUpdateState.Available,
+                                is AppUpdateState.ReadyToInstall,
+                                is AppUpdateState.NeedsInstallPermission -> {
+                                    StatusPill(
+                                        text = "Baru",
+                                        containerColor = ext.incomeSoft,
+                                        contentColor = ext.income
+                                    )
+                                }
+                                is AppUpdateState.UpToDate -> {
+                                    StatusPill(
+                                        text = "Terbaru",
+                                        containerColor = ext.softBg,
+                                        contentColor = ext.mutedText
+                                    )
+                                }
+                                else -> {}
+                            }
+                        }
+                        val hasActionableUpdate = updateState is AppUpdateState.Available ||
+                            updateState is AppUpdateState.Downloading ||
+                            updateState is AppUpdateState.Verifying ||
+                            updateState is AppUpdateState.ReadyToInstall ||
+                            updateState is AppUpdateState.NeedsInstallPermission
+                        OutlinedButton(
+                            onClick = {
+                                if (hasActionableUpdate) onOpenUpdateSheet() else onCheckUpdates()
+                            },
+                            enabled = updateState !is AppUpdateState.Checking,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, ext.border),
+                            modifier = Modifier.fillMaxWidth().height(42.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (hasActionableUpdate) AppIcons.Download else AppIcons.Refresh,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = when {
+                                    updateState is AppUpdateState.Checking -> "Memeriksa..."
+                                    hasActionableUpdate -> "Lihat update"
+                                    else -> "Cek pembaruan"
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Calm, human-language privacy footer
         item {
             Text(
-                text = "Tersimpan lokal tanpa internet.",
+                text = "Data keuangan tersimpan 100% lokal. Internet hanya untuk cek update.",
                 style = MaterialTheme.typography.bodySmall,
                 color = ext.mutedText,
                 textAlign = TextAlign.Center,

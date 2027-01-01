@@ -70,6 +70,11 @@ pub enum ApiRequest {
     DeleteTransaction {
         id: String,
     },
+    UpdateTransactionDate {
+        id: String,
+        #[serde(rename = "occurredEpochDay")]
+        occurred_epoch_day: i64,
+    },
     CreateDebt {
         #[serde(rename = "contactName")]
         contact_name: String,
@@ -401,6 +406,10 @@ fn dispatch_inner(db: &mut BukasDb, req_json: &str) -> Result<String> {
         ApiRequest::DeleteTransaction { id } => {
             db.delete_transaction(&id)?;
             ok_json(serde_json::json!({ "deleted": true }))
+        }
+        ApiRequest::UpdateTransactionDate { id, occurred_epoch_day } => {
+            db.update_transaction_date(&id, occurred_epoch_day)?;
+            ok_json(serde_json::json!({ "updated": true }))
         }
         ApiRequest::CreateDebt {
             contact_name,

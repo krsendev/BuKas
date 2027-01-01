@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import com.bukas.app.core.*
 import com.bukas.app.ui.components.*
 import com.bukas.app.ui.theme.BukasThemeDefaults
+import com.bukas.app.update.AppReleaseInfo
 import java.time.LocalDate
 
 @Composable
@@ -40,6 +41,9 @@ fun DashboardScreen(
     recurringBills: List<RecurringBillDto> = emptyList(),
     onPayRecurring: (RecurringBillDto) -> Unit = {},
     onOpenAffordabilityCheck: () -> Unit = {},
+    availableUpdate: AppReleaseInfo? = null,
+    onOpenUpdate: () -> Unit = {},
+    onDismissUpdate: () -> Unit = {},
     onLoadSampleData: (() -> Unit)? = null
 ) {
     val ext = BukasThemeDefaults.colors
@@ -292,6 +296,57 @@ fun DashboardScreen(
                                 compact = true,
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 color = Color.White
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Compact update card (only shown when a newer GitHub Release exists)
+        if (availableUpdate != null) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = ext.incomeSoft,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.Download,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "BuKas ${availableUpdate.tagName} tersedia",
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = onOpenUpdate,
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                            modifier = Modifier.height(34.dp)
+                        ) {
+                            Text("Update", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        }
+                        IconButton(onClick = onDismissUpdate, modifier = Modifier.size(34.dp)) {
+                            Icon(
+                                imageVector = AppIcons.Close,
+                                contentDescription = "Tutup info update",
+                                tint = ext.mutedText,
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -21,6 +22,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.bukas.app.core.*
 import com.bukas.app.ui.theme.BukasThemeDefaults
+import java.time.LocalDate
 import java.util.UUID
 
 @Composable
@@ -28,11 +30,12 @@ fun PartialPaymentDialog(
     debt: DebtDto,
     wallets: List<WalletDto>,
     onDismiss: () -> Unit,
-    onConfirm: (amount: Long, note: String, affectWallet: Boolean, walletId: String?, receiptPath: String?) -> Unit
+    onConfirm: (amount: Long, paidEpochDay: Long, note: String, affectWallet: Boolean, walletId: String?, receiptPath: String?) -> Unit
 ) {
     val context = LocalContext.current
     val ext = BukasThemeDefaults.colors
     var amountText by remember { mutableStateOf(debt.remainingAmount.toString()) }
+    var paidEpochDay by remember { mutableLongStateOf(LocalDate.now().toEpochDay()) }
     var noteText by remember { mutableStateOf("") }
     var affectWallet by remember { mutableStateOf(true) }
     var walletId by remember { mutableStateOf(wallets.firstOrNull { it.isDefault }?.id ?: wallets.firstOrNull()?.id) }
@@ -53,7 +56,10 @@ fun PartialPaymentDialog(
             Text(if (debt.direction == DebtDirection.I_OWE) "Bayar atau cicil hutang" else "Catat pelunasan piutang")
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text(
                     "${debt.contactName}, sisa ${Formatters.rupiah(debt.remainingAmount)}",
                     style = MaterialTheme.typography.bodySmall,
@@ -115,6 +121,11 @@ fun PartialPaymentDialog(
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
+                TransactionDateField(
+                    label = "Tanggal bayar",
+                    epochDay = paidEpochDay,
+                    onEpochDayChange = { paidEpochDay = it }
+                )
                 TextButton(onClick = { photoLauncher.launch("image/*") }) {
                     Icon(AppIcons.Camera, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
@@ -126,7 +137,7 @@ fun PartialPaymentDialog(
             Button(
                 onClick = {
                     val amt = amountText.toLongOrNull() ?: 0L
-                    if (amt > 0L) onConfirm(amt, noteText, affectWallet, walletId, receiptPath)
+                    if (amt > 0L) onConfirm(amt, paidEpochDay, noteText, affectWallet, walletId, receiptPath)
                 },
                 shape = RoundedCornerShape(10.dp)
             ) {
@@ -338,12 +349,13 @@ fun AddEditWalletDialog(
 fun TransferDialog(
     wallets: List<WalletDto>,
     onDismiss: () -> Unit,
-    onConfirm: (fromId: String, toId: String, amount: Long, note: String) -> Unit
+    onConfirm: (fromId: String, toId: String, amount: Long, occurredEpochDay: Long, note: String) -> Unit
 ) {
     val ext = BukasThemeDefaults.colors
     var fromId by remember { mutableStateOf(wallets.firstOrNull()?.id ?: "") }
     var toId by remember { mutableStateOf(wallets.getOrNull(1)?.id ?: wallets.firstOrNull()?.id ?: "") }
     var amountText by remember { mutableStateOf("") }
+    var occurredEpochDay by remember { mutableLongStateOf(LocalDate.now().toEpochDay()) }
     var noteText by remember { mutableStateOf("") }
 
     AlertDialog(
@@ -352,7 +364,10 @@ fun TransferDialog(
         containerColor = ext.cardBg,
         title = { Text("Transfer antar dompet") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text("Dari dompet", style = MaterialTheme.typography.labelMedium, color = ext.mutedText)
                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     wallets.forEach { w ->
@@ -396,6 +411,11 @@ fun TransferDialog(
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
+                TransactionDateField(
+                    label = "Tanggal transfer",
+                    epochDay = occurredEpochDay,
+                    onEpochDayChange = { occurredEpochDay = it }
+                )
             }
         },
         confirmButton = {
@@ -403,7 +423,7 @@ fun TransferDialog(
                 onClick = {
                     val amt = amountText.toLongOrNull() ?: 0L
                     if (amt > 0L && fromId.isNotBlank() && toId.isNotBlank() && fromId != toId) {
-                        onConfirm(fromId, toId, amt, noteText)
+                        onConfirm(fromId, toId, amt, occurredEpochDay, noteText)
                     }
                 },
                 shape = RoundedCornerShape(10.dp)

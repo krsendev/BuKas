@@ -9,12 +9,17 @@ import com.bukas.app.core.*
 import com.bukas.app.reminder.NotificationHelper
 import com.bukas.app.reminder.ReminderScheduler
 import com.bukas.app.security.BiometricLockHelper
+import com.bukas.app.update.AppReleaseInfo
+import com.bukas.app.update.AppUpdateManager
+import com.bukas.app.update.AppUpdateState
 import com.bukas.app.widget.BukasWidgetProvider
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
 import java.time.LocalDate
 
 data class BukasUiState(
@@ -32,6 +37,8 @@ data class BukasUiState(
     val selectedContactDetail: ContactDetailDto? = null,
     val selectedInstallmentDetail: InstallmentPlanDto? = null,
     val groupResult: GroupSimplifyResultDto? = null,
+    val updateState: AppUpdateState = AppUpdateState.Idle,
+    val dismissedUpdateTag: String? = null,
     val snackbarMessage: String? = null
 )
 
@@ -46,6 +53,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             repo.revision.collect {
                 refreshAll()
             }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            AppUpdateManager.cleanupOldApks(app)
+        }
+        _state.update { it.copy(dismissedUpdateTag = AppUpdateManager.getDismissedTag(app)) }
+        if (AppUpdateManager.shouldAutoCheck(app)) {
+            checkForUpdates(manual = false)
         }
     }
 
@@ -148,6 +162,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         dueDateEpochDay: Long?,
         affectWallet: Boolean,
         splitSelfAmount: Long,
+        occurredEpochDay: Long = LocalDate.now().toEpochDay(),
         receiptPath: String?,
         onDone: () -> Unit = {}
     ) {
@@ -162,6 +177,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         category = category,
                         title = title,
                         note = note,
+                        occurredEpochDay = occurredEpochDay,
                         receiptImagePath = receiptPath
                     )
                     QuickIntent.INCOME -> repo.createTransaction(
@@ -172,6 +188,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         category = category,
                         title = title,
                         note = note,
+                        occurredEpochDay = occurredEpochDay,
                         receiptImagePath = receiptPath
                     )
                     QuickIntent.I_OWE -> repo.createDebt(
@@ -182,6 +199,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         title = title,
                         category = category,
                         note = note,
+                        createdEpochDay = occurredEpochDay,
                         dueDateEpochDay = dueDateEpochDay,
                         receiptImagePath = receiptPath,
                         affectWallet = affectWallet,
@@ -195,6 +213,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         title = title,
                         category = category,
                         note = note,
+                        createdEpochDay = occurredEpochDay,
                         dueDateEpochDay = dueDateEpochDay,
                         receiptImagePath = receiptPath,
                         affectWallet = affectWallet,
@@ -211,7 +230,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun createTransfer(fromWalletId: String, toWalletId: String, amount: Long, note: String, onDone: () -> Unit = {}) {
+    fun createTransfer(
+        fromWalletId: String,
+        toWalletId: String,
+        amount: Long,
+        occurredEpochDay: Long = LocalDate.now().toEpochDay(),
+        note: String,
+        onDone: () -> Unit = {}
+    ) {
         viewModelScope.launch {
             runCatching {
                 repo.createTransaction(
@@ -221,7 +247,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     toWalletId = toWalletId,
                     category = "Transfer",
                     title = "Transfer Antar Dompet",
-                    note = note
+                    note = note,
+                    occurredEpochDay = occurredEpochDay
                 )
             }.onSuccess {
                 showMessage("Transfer dicatat!")
@@ -240,6 +267,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun updateTransactionDate(id: String, occurredEpochDay: Long) {
+        viewModelScope.launch {
+            runCatching { repo.updateTransactionDate(id, occurredEpochDay) }
+                .onSuccess { showMessage("Tanggal transaksi diperbarui") }
+                .onFailure { showMessage(it.message ?: "Gagal memperbarui tanggal") }
+        }
+    }
+
     fun deleteDebt(id: String) {
         viewModelScope.launch {
             runCatching { repo.deleteDebt(id) }
@@ -251,6 +286,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun recordPayment(
         debtId: String,
         amount: Long,
+        paidEpochDay: Long = LocalDate.now().toEpochDay(),
         note: String,
         affectWallet: Boolean,
         walletId: String?,
@@ -262,6 +298,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 repo.recordPayment(
                     debtId = debtId,
                     amount = amount,
+                    paidEpochDay = paidEpochDay,
                     note = note,
                     receiptImagePath = receiptPath,
                     affectWallet = affectWallet,
@@ -367,6 +404,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun payInstallmentTerm(
         termId: String,
         paidAmount: Long,
+        paidEpochDay: Long = LocalDate.now().toEpochDay(),
         affectWallet: Boolean,
         walletId: String?,
         note: String,
@@ -378,6 +416,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 repo.payInstallmentTerm(
                     termId = termId,
                     paidAmount = paidAmount,
+                    paidEpochDay = paidEpochDay,
                     affectWallet = affectWallet,
                     walletId = walletId,
                     note = note,
@@ -394,6 +433,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun payAllInstallmentTerms(
         installmentId: String,
+        paidEpochDay: Long = LocalDate.now().toEpochDay(),
         affectWallet: Boolean,
         walletId: String?,
         note: String,
@@ -404,6 +444,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             runCatching {
                 repo.payAllInstallmentTerms(
                     installmentId = installmentId,
+                    paidEpochDay = paidEpochDay,
                     affectWallet = affectWallet,
                     walletId = walletId,
                     note = note,
@@ -468,6 +509,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun payRecurringBill(
         billId: String,
         paidAmount: Long,
+        paidEpochDay: Long = LocalDate.now().toEpochDay(),
         affectWallet: Boolean,
         walletId: String?,
         note: String,
@@ -478,6 +520,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 repo.payRecurringBill(
                     billId = billId,
                     paidAmount = paidAmount,
+                    paidEpochDay = paidEpochDay,
                     affectWallet = affectWallet,
                     walletId = walletId,
                     note = note
@@ -653,5 +696,127 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 .onSuccess { showMessage("Data contoh BuKas berhasil dimuat!") }
                 .onFailure { showMessage(it.message ?: "Gagal memuat data contoh") }
         }
+    }
+
+    // ---- In-App GitHub Updater ----
+
+    fun checkForUpdates(manual: Boolean) {
+        val current = _state.value.updateState
+        if (current is AppUpdateState.Checking || current is AppUpdateState.Downloading || current is AppUpdateState.Verifying) {
+            return
+        }
+        viewModelScope.launch {
+            if (manual) {
+                _state.update { it.copy(updateState = AppUpdateState.Checking) }
+            }
+            val result = AppUpdateManager.checkLatestRelease(BuildConfig.VERSION_NAME)
+            val app = getApplication<Application>()
+            when (result) {
+                is AppUpdateManager.CheckResult.UpdateAvailable -> {
+                    AppUpdateManager.markCheckedNow(app)
+                    _state.update { it.copy(updateState = AppUpdateState.Available(result.release)) }
+                }
+                is AppUpdateManager.CheckResult.UpToDate -> {
+                    AppUpdateManager.markCheckedNow(app)
+                    _state.update { it.copy(updateState = AppUpdateState.UpToDate(System.currentTimeMillis())) }
+                    if (manual) showMessage("BuKas sudah versi terbaru")
+                }
+                is AppUpdateManager.CheckResult.Failure -> {
+                    if (manual) {
+                        _state.update { it.copy(updateState = AppUpdateState.Error(result.message)) }
+                    }
+                }
+            }
+        }
+    }
+
+    fun downloadUpdate(release: AppReleaseInfo) {
+        val current = _state.value.updateState
+        if (current is AppUpdateState.Downloading || current is AppUpdateState.Verifying) return
+        viewModelScope.launch {
+            _state.update { it.copy(updateState = AppUpdateState.Downloading(release, 0L, release.apkSizeBytes)) }
+            runCatching {
+                AppUpdateManager.downloadAndVerifyApk(getApplication(), release) { done, total ->
+                    _state.update {
+                        if (it.updateState is AppUpdateState.Downloading) {
+                            it.copy(updateState = AppUpdateState.Downloading(release, done, total))
+                        } else it
+                    }
+                }
+            }.onSuccess { verified ->
+                val app = getApplication<Application>()
+                if (AppUpdateManager.canInstallPackages(app)) {
+                    _state.update {
+                        it.copy(
+                            updateState = AppUpdateState.ReadyToInstall(
+                                release = release,
+                                apkPath = verified.apkFile.absolutePath,
+                                sha256Verified = verified.sha256Verified
+                            )
+                        )
+                    }
+                    runCatching { AppUpdateManager.launchInstaller(app, verified.apkFile) }
+                        .onFailure { showMessage(it.message ?: "Gagal membuka pemasang APK") }
+                } else {
+                    _state.update {
+                        it.copy(
+                            updateState = AppUpdateState.NeedsInstallPermission(
+                                release = release,
+                                apkPath = verified.apkFile.absolutePath,
+                                sha256Verified = verified.sha256Verified
+                            )
+                        )
+                    }
+                }
+            }.onFailure { err ->
+                _state.update {
+                    it.copy(
+                        updateState = AppUpdateState.Error(
+                            message = err.message ?: "Gagal mengunduh pembaruan.",
+                            release = release
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun installReadyUpdate() {
+        val app = getApplication<Application>()
+        val (release, apkPath, shaVerified) = when (val s = _state.value.updateState) {
+            is AppUpdateState.ReadyToInstall -> Triple(s.release, s.apkPath, s.sha256Verified)
+            is AppUpdateState.NeedsInstallPermission -> Triple(s.release, s.apkPath, s.sha256Verified)
+            else -> return
+        }
+        val file = File(apkPath)
+        if (!file.isFile) {
+            _state.update { it.copy(updateState = AppUpdateState.Available(release)) }
+            showMessage("File APK tidak ditemukan, silakan unduh ulang")
+            return
+        }
+        if (!AppUpdateManager.canInstallPackages(app)) {
+            _state.update {
+                it.copy(updateState = AppUpdateState.NeedsInstallPermission(release, apkPath, shaVerified))
+            }
+            return
+        }
+        runCatching { AppUpdateManager.launchInstaller(app, file) }
+            .onFailure { showMessage(it.message ?: "Gagal membuka pemasang APK") }
+    }
+
+    fun recheckInstallPermissionAndInstall() {
+        val app = getApplication<Application>()
+        val s = _state.value.updateState
+        if (s is AppUpdateState.NeedsInstallPermission && AppUpdateManager.canInstallPackages(app)) {
+            _state.update {
+                it.copy(updateState = AppUpdateState.ReadyToInstall(s.release, s.apkPath, s.sha256Verified))
+            }
+            installReadyUpdate()
+        }
+    }
+
+    fun dismissUpdateBanner(tag: String) {
+        AppUpdateManager.setDismissedTag(getApplication(), tag)
+        _state.update { it.copy(dismissedUpdateTag = tag) }
     }
 }

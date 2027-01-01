@@ -384,4 +384,35 @@ object AppIcons {
             }
         }
     }
+
+    val Download: ImageVector by lazy {
+        vec("Download") {
+            path(fill = null, stroke = SolidColor(Color.Black), strokeLineWidth = 1.85f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(12f, 4f); lineTo(12f, 15f)
+                moveTo(7.5f, 10.5f); lineTo(12f, 15f); lineTo(16.5f, 10.5f)
+                moveTo(5f, 19.5f); lineTo(19f, 19.5f)
+            }
+        }
+    }
+
+    val Refresh: ImageVector by lazy {
+        vec("Refresh") {
+            path(fill = null, stroke = SolidColor(Color.Black), strokeLineWidth = 1.85f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(20f, 11f); arcToRelative(8f, 8f, 0f, false, false, -14.3f, -4.7f); lineTo(4f, 8f)
+                moveTo(4f, 4f); lineTo(4f, 8f); lineTo(8f, 8f)
+                moveTo(4f, 13f); arcToRelative(8f, 8f, 0f, false, false, 14.3f, 4.7f); lineTo(20f, 16f)
+                moveTo(20f, 20f); lineTo(20f, 16f); lineTo(16f, 16f)
+            }
+        }
+    }
+
+    val AlertCircle: ImageVector by lazy {
+        vec("AlertCircle") {
+            path(fill = null, stroke = SolidColor(Color.Black), strokeLineWidth = 1.85f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(21f, 12f); arcToRelative(9f, 9f, 0f, true, false, -18f, 0f); arcToRelative(9f, 9f, 0f, true, false, 18f, 0f)
+                moveTo(12f, 8f); lineTo(12f, 12.5f)
+                moveTo(12f, 16f); lineTo(12.01f, 16f)
+            }
+        }
+    }
 }

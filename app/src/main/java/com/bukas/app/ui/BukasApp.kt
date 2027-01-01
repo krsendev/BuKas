@@ -21,6 +21,8 @@ import com.bukas.app.ui.components.*
 import com.bukas.app.ui.screens.*
 import com.bukas.app.ui.theme.BukasTheme
 import com.bukas.app.ui.theme.BukasThemeDefaults
+import com.bukas.app.update.AppUpdateManager
+import com.bukas.app.update.AppUpdateState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -55,6 +57,7 @@ fun BukasApp(
 
     var showInstallmentSheet by remember { mutableStateOf(false) }
     var editingInstallment by remember { mutableStateOf<InstallmentPlanDto?>(null) }
+    var instInitialOngoingMode by remember { mutableStateOf(false) }
     var instPrefillTitle by remember { mutableStateOf("") }
     var instPrefillMonthly by remember { mutableStateOf<Long?>(null) }
     var instPrefillTenor by remember { mutableStateOf<Int?>(null) }
@@ -67,6 +70,13 @@ fun BukasApp(
 
     var showAffordabilitySheet by remember { mutableStateOf(false) }
     var showBudgetDialog by remember { mutableStateOf(false) }
+    var showUpdateSheet by remember { mutableStateOf(false) }
+
+    val installPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        viewModel.recheckInstallPermissionAndInstall()
+    }
 
     val pdfExportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/pdf")
@@ -128,6 +138,7 @@ fun BukasApp(
             "ADD_INSTALLMENT" -> {
                 activeTab = 2
                 editingInstallment = null
+                instInitialOngoingMode = false
                 instPrefillTitle = ""
                 instPrefillMonthly = null
                 instPrefillTenor = null
@@ -338,6 +349,15 @@ fun BukasApp(
                             recurringBills = state.recurringBills.bills,
                             onPayRecurring = { payingRecurring = it },
                             onOpenAffordabilityCheck = { showAffordabilitySheet = true },
+                            availableUpdate = (state.updateState as? AppUpdateState.Available)
+                                ?.release
+                                ?.takeIf { it.tagName != state.dismissedUpdateTag },
+                            onOpenUpdate = { showUpdateSheet = true },
+                            onDismissUpdate = {
+                                (state.updateState as? AppUpdateState.Available)?.release?.tagName?.let { tag ->
+                                    viewModel.dismissUpdateBanner(tag)
+                                }
+                            },
                             onLoadSampleData = if (BuildConfig.DEBUG) ({ viewModel.loadSampleData() }) else null
                         )
 
@@ -366,6 +386,7 @@ fun BukasApp(
                                 showQuickCapture = true
                             },
                             onDeleteTransaction = { viewModel.deleteTransaction(it) },
+                            onUpdateTransactionDate = { id, epochDay -> viewModel.updateTransactionDate(id, epochDay) },
                             onManageBudgets = { showBudgetDialog = true },
                             onExportPdf = {
                                 pdfExportLauncher.launch("BuKas_${state.cashflow.year}_${String.format("%02d", state.cashflow.month)}.pdf")
@@ -381,8 +402,9 @@ fun BukasApp(
                             blurred = state.dashboard.settings.privacyBlurEnabled,
                             providerFilter = state.installmentProviderFilter,
                             onSelectProviderFilter = { viewModel.setInstallmentProviderFilter(it) },
-                            onAddInstallment = {
+                            onAddInstallment = { ongoing ->
                                 editingInstallment = null
+                                instInitialOngoingMode = ongoing
                                 instPrefillTitle = ""
                                 instPrefillMonthly = null
                                 instPrefillTenor = null
@@ -465,6 +487,12 @@ fun BukasApp(
                             onExportCsv = {
                                 csvExportLauncher.launch("BuKas_${state.cashflow.year}_${String.format("%02d", state.cashflow.month)}.csv")
                             },
+                            updateState = state.updateState,
+                            onCheckUpdates = {
+                                showUpdateSheet = true
+                                viewModel.checkForUpdates(manual = true)
+                            },
+                            onOpenUpdateSheet = { showUpdateSheet = true },
                             onLoadSampleData = if (BuildConfig.DEBUG) ({ viewModel.loadSampleData() }) else null
                         )
                     }
@@ -483,7 +511,7 @@ fun BukasApp(
                 paydayOfMonth = state.dashboard.settings.paydayOfMonth,
                 onParse = { viewModel.parseQuickInput(it) },
                 onDismiss = { showQuickCapture = false },
-                onSave = { intent, amount, title, category, note, contactName, contactPhone, walletId, toWalletId, dueDay, affectWallet, splitSelf, receiptPath ->
+                onSave = { intent, amount, title, category, note, contactName, contactPhone, walletId, toWalletId, dueDay, affectWallet, splitSelf, occurredEpochDay, receiptPath ->
                     viewModel.saveQuickCapture(
                         intent = intent,
                         amount = amount,
@@ -497,6 +525,7 @@ fun BukasApp(
                         dueDateEpochDay = dueDay,
                         affectWallet = affectWallet,
                         splitSelfAmount = splitSelf,
+                        occurredEpochDay = occurredEpochDay,
                         receiptPath = receiptPath,
                         onDone = { showQuickCapture = false }
                     )
@@ -536,10 +565,11 @@ fun BukasApp(
                 debt = debt,
                 wallets = state.dashboard.wallets,
                 onDismiss = { payingDebt = null },
-                onConfirm = { amt, note, affect, walletId, receiptPath ->
+                onConfirm = { amt, paidEpochDay, note, affect, walletId, receiptPath ->
                     viewModel.recordPayment(
                         debtId = debt.id,
                         amount = amt,
+                        paidEpochDay = paidEpochDay,
                         note = note,
                         affectWallet = affect,
                         walletId = walletId,
@@ -577,8 +607,8 @@ fun BukasApp(
             TransferDialog(
                 wallets = state.dashboard.wallets,
                 onDismiss = { showTransferDialog = false },
-                onConfirm = { from, to, amt, note ->
-                    viewModel.createTransfer(from, to, amt, note) {
+                onConfirm = { from, to, amt, occurredEpochDay, note ->
+                    viewModel.createTransfer(from, to, amt, occurredEpochDay, note) {
                         showTransferDialog = false
                     }
                 }
@@ -598,6 +628,7 @@ fun BukasApp(
         if (showInstallmentSheet) {
             AddEditInstallmentSheet(
                 existing = editingInstallment,
+                initialOngoingMode = instInitialOngoingMode,
                 initialTitle = instPrefillTitle,
                 initialMonthlyAmount = instPrefillMonthly,
                 initialTenorMonths = instPrefillTenor,
@@ -640,10 +671,11 @@ fun BukasApp(
                 term = target.term,
                 wallets = state.dashboard.wallets,
                 onDismiss = { payInstallmentTarget = null },
-                onConfirmSingle = { termId, amt, affect, walletId, note, receipt ->
+                onConfirmSingle = { termId, amt, paidEpochDay, affect, walletId, note, receipt ->
                     viewModel.payInstallmentTerm(
                         termId = termId,
                         paidAmount = amt,
+                        paidEpochDay = paidEpochDay,
                         affectWallet = affect,
                         walletId = walletId,
                         note = note,
@@ -651,9 +683,10 @@ fun BukasApp(
                         onDone = { payInstallmentTarget = null }
                     )
                 },
-                onConfirmAll = { instId, affect, walletId, note, receipt ->
+                onConfirmAll = { instId, paidEpochDay, affect, walletId, note, receipt ->
                     viewModel.payAllInstallmentTerms(
                         installmentId = instId,
+                        paidEpochDay = paidEpochDay,
                         affectWallet = affect,
                         walletId = walletId,
                         note = note,
@@ -687,8 +720,8 @@ fun BukasApp(
                 bill = bill,
                 wallets = state.dashboard.wallets,
                 onDismiss = { payingRecurring = null },
-                onConfirm = { amt, affect, walletId, note ->
-                    viewModel.payRecurringBill(bill.id, amt, affect, walletId, note) {
+                onConfirm = { amt, paidEpochDay, affect, walletId, note ->
+                    viewModel.payRecurringBill(bill.id, amt, paidEpochDay, affect, walletId, note) {
                         payingRecurring = null
                     }
                 }
@@ -710,6 +743,7 @@ fun BukasApp(
                 onProceedInstallment = { title, monthlyAmt, tenor ->
                     showAffordabilitySheet = false
                     editingInstallment = null
+                    instInitialOngoingMode = false
                     instPrefillTitle = title
                     instPrefillMonthly = monthlyAmt
                     instPrefillTenor = tenor
@@ -724,6 +758,27 @@ fun BukasApp(
                 onDismiss = { showBudgetDialog = false },
                 onSaveBudget = { cat, limit -> viewModel.setCategoryBudget(cat, limit) },
                 onDeleteBudget = { cat -> viewModel.deleteCategoryBudget(cat) }
+            )
+        }
+
+        if (showUpdateSheet) {
+            AppUpdateSheet(
+                state = state.updateState,
+                onDismiss = { showUpdateSheet = false },
+                onCheckAgain = { viewModel.checkForUpdates(manual = true) },
+                onDownload = { release -> viewModel.downloadUpdate(release) },
+                onInstallNow = { viewModel.installReadyUpdate() },
+                onOpenInstallPermission = {
+                    runCatching {
+                        installPermissionLauncher.launch(AppUpdateManager.createInstallPermissionIntent(context))
+                    }.onFailure {
+                        Toast.makeText(context, "Tidak dapat membuka pengaturan izin", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                onLater = { tag ->
+                    viewModel.dismissUpdateBanner(tag)
+                    showUpdateSheet = false
+                }
             )
         }
     }

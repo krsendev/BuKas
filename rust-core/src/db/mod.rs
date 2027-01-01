@@ -467,6 +467,40 @@ impl BukasDb {
         Ok(())
     }
 
+    pub fn update_transaction_date(&mut self, id: &str, occurred_epoch_day: i64) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        let row: Option<Option<String>> = tx
+            .query_row(
+                "SELECT linked_payment_id FROM transactions WHERE id = ?1",
+                params![id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let linked_payment_id =
+            row.ok_or_else(|| BukasError::NotFound("Transaksi tidak ditemukan".to_string()))?;
+
+        tx.execute(
+            "UPDATE transactions SET occurred_epoch_day = ?1 WHERE id = ?2",
+            params![occurred_epoch_day, id],
+        )?;
+        if let Some(pid) = linked_payment_id {
+            tx.execute(
+                "UPDATE payment_records SET paid_epoch_day = ?1 WHERE id = ?2",
+                params![occurred_epoch_day, pid],
+            )?;
+        }
+        tx.execute(
+            "UPDATE installment_terms SET paid_epoch_day = ?1 WHERE linked_transaction_id = ?2",
+            params![occurred_epoch_day, id],
+        )?;
+        tx.execute(
+            "UPDATE recurring_bill_payments SET paid_epoch_day = ?1 WHERE linked_transaction_id = ?2",
+            params![occurred_epoch_day, id],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn create_debt(
         &mut self,

@@ -36,6 +36,7 @@ fun CashflowScreen(
     onTransfer: () -> Unit,
     onQuickAdd: (QuickIntent) -> Unit,
     onDeleteTransaction: (String) -> Unit,
+    onUpdateTransactionDate: (id: String, epochDay: Long) -> Unit = { _, _ -> },
     onManageBudgets: () -> Unit = {},
     onExportPdf: () -> Unit = {},
     onExportCsv: () -> Unit = {}
@@ -438,7 +439,8 @@ fun CashflowScreen(
                             TransactionListRow(
                                 tx = tx,
                                 blurred = blurred,
-                                onDelete = { onDeleteTransaction(tx.id) }
+                                onDelete = { onDeleteTransaction(tx.id) },
+                                onUpdateDate = { newDay -> onUpdateTransactionDate(tx.id, newDay) }
                             )
                             if (idx < cashflow.transactions.lastIndex) {
                                 HorizontalDivider(
@@ -500,10 +502,11 @@ private fun MetricColumn(
 private fun TransactionListRow(
     tx: TransactionDto,
     blurred: Boolean,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onUpdateDate: (Long) -> Unit
 ) {
     val ext = BukasThemeDefaults.colors
-    var confirmDelete by remember { mutableStateOf(false) }
+    var showDetail by remember { mutableStateOf(false) }
 
     val walletBrand = IndonesianBrands.resolve(tx.walletName)
     val (accent, prefix) = when (tx.txType) {
@@ -515,7 +518,7 @@ private fun TransactionListRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { confirmDelete = true }
+            .clickable { showDetail = true }
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -568,24 +571,93 @@ private fun TransactionListRow(
         }
     }
 
-    if (confirmDelete) {
+    if (showDetail) {
+        var editedDay by remember(tx.id, tx.occurredEpochDay) { mutableLongStateOf(tx.occurredEpochDay) }
+        val walletLabel = if (tx.txType == TransactionType.TRANSFER && tx.toWalletName != null) {
+            "${tx.walletName} -> ${tx.toWalletName}"
+        } else {
+            tx.walletName
+        }
         AlertDialog(
-            onDismissRequest = { confirmDelete = false },
+            onDismissRequest = { showDetail = false },
             shape = RoundedCornerShape(20.dp),
             containerColor = ext.cardBg,
-            title = { Text("Hapus transaksi ini?") },
-            text = { Text("${tx.title} (${Formatters.rupiah(tx.amount)}) akan dihapus dari riwayat.") },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        confirmDelete = false
-                        onDelete()
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = ext.expense)
-                ) { Text("Hapus") }
+            title = { Text("Detail transaksi") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(ext.softBg)
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = tx.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        RupiahText(
+                            amount = tx.amount,
+                            blurred = blurred,
+                            prefix = prefix,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = accent
+                        )
+                        Text(
+                            text = "${tx.category} (${walletLabel})",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ext.mutedText
+                        )
+                        if (tx.note.isNotBlank()) {
+                            Text(
+                                text = tx.note,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ext.mutedText
+                            )
+                        }
+                    }
+
+                    TransactionDateField(
+                        label = "Tanggal transaksi",
+                        epochDay = editedDay,
+                        onEpochDayChange = { editedDay = it }
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(
+                            onClick = {
+                                showDetail = false
+                                onDelete()
+                            },
+                            colors = ButtonDefaults.textButtonColors(contentColor = ext.expense)
+                        ) {
+                            Text("Hapus")
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            TextButton(onClick = { showDetail = false }) { Text("Tutup") }
+                            Button(
+                                onClick = {
+                                    showDetail = false
+                                    if (editedDay != tx.occurredEpochDay) {
+                                        onUpdateDate(editedDay)
+                                    }
+                                },
+                                enabled = editedDay != tx.occurredEpochDay,
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text("Simpan", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Batal") } }
+            confirmButton = {}
         )
     }
 }

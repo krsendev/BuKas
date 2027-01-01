@@ -655,3 +655,73 @@ fn test_recurring_bills_budgets_and_v3_backup() {
     db.delete_recurring_bill(&spot_id).unwrap();
     assert_eq!(db.list_recurring_bills(today, 2026, 12).unwrap().active_count, 1);
 }
+
+#[test]
+fn test_ongoing_installment_and_transaction_date_updates() {
+    use bukas_core::models::InstallmentTermStatus;
+
+    let mut db = BukasDb::open_in_memory().unwrap();
+    let bca_id = db.default_wallet_id().unwrap();
+    db.update_wallet(&bca_id, "BCA", WalletType::Bank, "#00529C", 3_000_000, true)
+        .unwrap();
+
+    // Ongoing installment: 12x total, 5 already paid, term 6 due Jan 2027
+    let inst_id = db
+        .create_installment(
+            "kredivo",
+            "Kredivo",
+            "Laptop Lama",
+            12_000_000,
+            1_000_000,
+            12,
+            15,
+            2027,
+            1,
+            5,
+            "Berjalan sebelum pakai BuKas",
+        )
+        .unwrap();
+
+    assert_eq!(db.list_wallets().unwrap()[0].current_balance, 3_000_000);
+    let jan_day = ymd_to_epoch_day(2027, 1, 15).unwrap();
+    let detail = db.get_installment_detail(&inst_id, jan_day).unwrap();
+    assert_eq!(detail.paid_count, 5);
+    assert_eq!(detail.remaining_count, 7);
+    assert!(detail.terms[..5].iter().all(|t| t.status == InstallmentTermStatus::Paid));
+    assert!(detail.terms[5..].iter().all(|t| t.status == InstallmentTermStatus::Unpaid));
+    assert_eq!(detail.terms[5].due_epoch_day, jan_day);
+
+    // Custom transaction date appears in target month and moves cleanly on update
+    let nov_day = ymd_to_epoch_day(2026, 11, 20).unwrap();
+    let tx_id = db
+        .create_transaction(
+            TransactionType::Expense,
+            150_000,
+            Some(&bca_id),
+            None,
+            "Belanja",
+            "Kado",
+            "",
+            nov_day,
+            None,
+        )
+        .unwrap();
+    assert_eq!(db.get_cashflow_summary(2026, 11, None, None).unwrap().transactions.len(), 1);
+    assert_eq!(db.get_cashflow_summary(2026, 12, None, None).unwrap().transactions.len(), 0);
+
+    let dec_day = ymd_to_epoch_day(2026, 12, 5).unwrap();
+    db.update_transaction_date(&tx_id, dec_day).unwrap();
+    assert_eq!(db.get_cashflow_summary(2026, 11, None, None).unwrap().transactions.len(), 0);
+    assert_eq!(db.get_cashflow_summary(2026, 12, None, None).unwrap().transactions.len(), 1);
+
+    // Linked installment payment date propagates when editing transaction date
+    let term6_id = detail.terms[5].id.clone();
+    db.pay_installment_term(&term6_id, 1_000_000, jan_day, true, Some(&bca_id), "", None)
+        .unwrap();
+    let jan_tx = db.get_cashflow_summary(2027, 1, None, None).unwrap().transactions;
+    assert_eq!(jan_tx.len(), 1);
+    let moved_day = ymd_to_epoch_day(2027, 1, 10).unwrap();
+    db.update_transaction_date(&jan_tx[0].id, moved_day).unwrap();
+    let detail_after = db.get_installment_detail(&inst_id, jan_day).unwrap();
+    assert_eq!(detail_after.terms[5].paid_epoch_day, Some(moved_day));
+}

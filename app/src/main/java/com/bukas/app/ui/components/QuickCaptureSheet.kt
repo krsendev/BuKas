@@ -52,6 +52,7 @@ fun QuickCaptureSheet(
         dueDateEpochDay: Long?,
         affectWallet: Boolean,
         splitSelfAmount: Long,
+        occurredEpochDay: Long,
         receiptPath: String?
     ) -> Unit
 ) {
@@ -68,7 +69,9 @@ fun QuickCaptureSheet(
     var contactName by remember { mutableStateOf("") }
     var contactPhone by remember { mutableStateOf("") }
     var selectedWalletId by remember { mutableStateOf(wallets.firstOrNull { it.isDefault }?.id ?: wallets.firstOrNull()?.id) }
+    var occurredEpochDay by remember { mutableLongStateOf(today) }
     var dueDateEpochDay by remember { mutableStateOf<Long?>(null) }
+    var showDueDatePicker by remember { mutableStateOf(false) }
     var affectWallet by remember { mutableStateOf(true) }
     var splitSelfText by remember { mutableStateOf("") }
     var receiptPath by remember { mutableStateOf<String?>(null) }
@@ -344,6 +347,27 @@ fun QuickCaptureSheet(
                             shape = RoundedCornerShape(50)
                         )
                     }
+                    val presetDueSet = setOf(null, today + 1, today + 3, today + 7, paydayEpoch)
+                    val customDue = dueDateEpochDay != null && dueDateEpochDay !in presetDueSet
+                    FilterChip(
+                        selected = customDue,
+                        onClick = { showDueDatePicker = true },
+                        leadingIcon = {
+                            Icon(AppIcons.Calendar, contentDescription = null, modifier = Modifier.size(14.dp))
+                        },
+                        label = { Text(if (customDue) Formatters.dateShortId(dueDateEpochDay!!) else "Pilih") },
+                        shape = RoundedCornerShape(50)
+                    )
+                }
+                if (showDueDatePicker) {
+                    BukasDatePickerDialog(
+                        initialEpochDay = dueDateEpochDay ?: (today + 7),
+                        onDismiss = { showDueDatePicker = false },
+                        onSelect = {
+                            userEditedManually = true
+                            dueDateEpochDay = it
+                        }
+                    )
                 }
 
                 if (intent == QuickIntent.OWED_TO_ME) {
@@ -390,6 +414,12 @@ fun QuickCaptureSheet(
                     }
                 }
             }
+
+            TransactionDateField(
+                label = "Tanggal transaksi",
+                epochDay = occurredEpochDay,
+                onEpochDayChange = { occurredEpochDay = it }
+            )
 
             OutlinedTextField(
                 value = noteText,
@@ -440,6 +470,7 @@ fun QuickCaptureSheet(
                             dueDateEpochDay,
                             affectWallet,
                             splitSelfText.toLongOrNull() ?: 0L,
+                            occurredEpochDay,
                             receiptPath
                         )
                     },

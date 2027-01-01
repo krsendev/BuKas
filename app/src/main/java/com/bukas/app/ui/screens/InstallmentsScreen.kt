@@ -30,7 +30,7 @@ fun InstallmentsScreen(
     blurred: Boolean,
     providerFilter: String?,
     onSelectProviderFilter: (String?) -> Unit,
-    onAddInstallment: () -> Unit,
+    onAddInstallment: (ongoing: Boolean) -> Unit,
     onOpenPlan: (String) -> Unit,
     onPayNextTerm: (InstallmentPlanDto) -> Unit,
     onPayScheduleItem: (InstallmentScheduleItemDto) -> Unit,
@@ -43,6 +43,7 @@ fun InstallmentsScreen(
     val ext = BukasThemeDefaults.colors
     val today = LocalDate.now().toEpochDay()
     var subTab by remember { mutableIntStateOf(0) } // 0: Aktif, 1: Rutin, 2: Jadwal, 3: Lunas
+    var showAddMenu by remember { mutableStateOf(false) }
     val activeProviderName = providerFilter?.let { pid ->
         summary.providers.firstOrNull { it.providerId == pid }?.providerName
             ?: InstallmentProviders.resolve(pid).displayName
@@ -95,17 +96,41 @@ fun InstallmentsScreen(
                     ) {
                         Icon(AppIcons.Calculator, contentDescription = "Cek aman beli", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
                     }
-                    Button(
-                        onClick = if (subTab == 1) onAddRecurring else onAddInstallment,
-                        shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                        modifier = Modifier.height(36.dp)
-                    ) {
-                        Text(
-                            text = if (subTab == 1) "+ Rutin" else "+ Cicilan",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold
-                        )
+                    Box {
+                        Button(
+                            onClick = {
+                                if (subTab == 1) onAddRecurring() else showAddMenu = true
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                            modifier = Modifier.height(36.dp)
+                        ) {
+                            Text(
+                                text = if (subTab == 1) "+ Rutin" else "+ Cicilan",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showAddMenu,
+                            onDismissRequest = { showAddMenu = false },
+                            containerColor = ext.cardBg
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Cicilan baru") },
+                                onClick = {
+                                    showAddMenu = false
+                                    onAddInstallment(false)
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Cicilan sudah berjalan") },
+                                onClick = {
+                                    showAddMenu = false
+                                    onAddInstallment(true)
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -236,11 +261,20 @@ fun InstallmentsScreen(
                 EmptyMascotState(
                     title = "Belum ada cicilan",
                     action = {
-                        Button(
-                            onClick = onAddInstallment,
-                            shape = RoundedCornerShape(14.dp)
-                        ) {
-                            Text("+ Cicilan pertama", fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { onAddInstallment(false) },
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Text("+ Cicilan baru", fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedButton(
+                                onClick = { onAddInstallment(true) },
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, ext.border)
+                            ) {
+                                Text("Sudah berjalan")
+                            }
                         }
                     }
                 )

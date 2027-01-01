@@ -6,11 +6,13 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,8 +35,10 @@ import com.bukas.app.core.DebtDirection
 import com.bukas.app.core.DebtDto
 import com.bukas.app.core.Formatters
 import com.bukas.app.ui.theme.BukasThemeDefaults
-import com.bukas.app.ui.theme.ChartColors
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneOffset
+import com.bukas.app.ui.theme.ChartColors
 
 @Composable
 fun GroupedSurface(
@@ -445,5 +449,117 @@ fun CategoryDonutChart(
                 }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BukasDatePickerDialog(
+    initialEpochDay: Long,
+    onDismiss: () -> Unit,
+    onSelect: (Long) -> Unit
+) {
+    val initialUtcMs = remember(initialEpochDay) {
+        LocalDate.ofEpochDay(initialEpochDay)
+            .atStartOfDay(ZoneOffset.UTC)
+            .toInstant()
+            .toEpochMilli()
+    }
+    val datePickerState = rememberDatePickerState(initialSelectedDateMillis = initialUtcMs)
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            Button(
+                onClick = {
+                    val millis = datePickerState.selectedDateMillis
+                    if (millis != null) {
+                        val pickedDay = Instant.ofEpochMilli(millis)
+                            .atZone(ZoneOffset.UTC)
+                            .toLocalDate()
+                            .toEpochDay()
+                        onSelect(pickedDay)
+                    }
+                    onDismiss()
+                },
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Text("Pilih", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Batal") }
+        }
+    ) {
+        DatePicker(state = datePickerState)
+    }
+}
+
+@Composable
+fun TransactionDateField(
+    label: String,
+    epochDay: Long,
+    onEpochDayChange: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val ext = BukasThemeDefaults.colors
+    val today = remember { LocalDate.now().toEpochDay() }
+    val yesterday = today - 1L
+    val isCustom = epochDay != today && epochDay != yesterday
+    var showPicker by remember { mutableStateOf(false) }
+
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = ext.mutedText)
+            Text(
+                text = Formatters.dateId(epochDay),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            FilterChip(
+                selected = epochDay == today,
+                onClick = { onEpochDayChange(today) },
+                label = { Text("Hari ini") },
+                shape = RoundedCornerShape(50)
+            )
+            FilterChip(
+                selected = epochDay == yesterday,
+                onClick = { onEpochDayChange(yesterday) },
+                label = { Text("Kemarin") },
+                shape = RoundedCornerShape(50)
+            )
+            FilterChip(
+                selected = isCustom,
+                onClick = { showPicker = true },
+                leadingIcon = {
+                    Icon(
+                        imageVector = AppIcons.Calendar,
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp)
+                    )
+                },
+                label = { Text(if (isCustom) Formatters.dateShortId(epochDay) else "Pilih") },
+                shape = RoundedCornerShape(50)
+            )
+        }
+    }
+
+    if (showPicker) {
+        BukasDatePickerDialog(
+            initialEpochDay = epochDay,
+            onDismiss = { showPicker = false },
+            onSelect = onEpochDayChange
+        )
     }
 }

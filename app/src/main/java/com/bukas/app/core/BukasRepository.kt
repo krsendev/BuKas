@@ -163,6 +163,16 @@ class BukasRepository private constructor(private val dbPath: String) {
         notifyChanged()
     }
 
+    suspend fun updateTransactionDate(id: String, occurredEpochDay: Long) {
+        callRaw(
+            "update_transaction_date",
+            JSONObject()
+                .put("id", id)
+                .put("occurredEpochDay", occurredEpochDay)
+        )
+        notifyChanged()
+    }
+
     suspend fun createDebt(
         contactName: String,
         contactPhone: String = "",

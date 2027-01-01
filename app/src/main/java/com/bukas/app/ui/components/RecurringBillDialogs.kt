@@ -290,10 +290,11 @@ fun PayRecurringBillDialog(
     bill: RecurringBillDto,
     wallets: List<WalletDto>,
     onDismiss: () -> Unit,
-    onConfirm: (amount: Long, affectWallet: Boolean, walletId: String?, note: String) -> Unit
+    onConfirm: (amount: Long, paidEpochDay: Long, affectWallet: Boolean, walletId: String?, note: String) -> Unit
 ) {
     val ext = BukasThemeDefaults.colors
     var amountText by remember { mutableStateOf(bill.amount.toString()) }
+    var paidEpochDay by remember { mutableLongStateOf(java.time.LocalDate.now().toEpochDay()) }
     var affectWallet by remember { mutableStateOf(true) }
     var walletId by remember { mutableStateOf(bill.walletId ?: wallets.firstOrNull { it.isDefault }?.id ?: wallets.firstOrNull()?.id) }
     var note by remember { mutableStateOf("") }
@@ -304,7 +305,10 @@ fun PayRecurringBillDialog(
         containerColor = ext.cardBg,
         title = { Text("Bayar ${bill.title}") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text(
                     "Tagihan rutin ${Formatters.rupiah(bill.amount)}",
                     style = MaterialTheme.typography.bodySmall,
@@ -352,13 +356,18 @@ fun PayRecurringBillDialog(
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
+                TransactionDateField(
+                    label = "Tanggal bayar",
+                    epochDay = paidEpochDay,
+                    onEpochDayChange = { paidEpochDay = it }
+                )
             }
         },
         confirmButton = {
             Button(
                 onClick = {
                     val amt = amountText.toLongOrNull() ?: 0L
-                    if (amt > 0L) onConfirm(amt, affectWallet, walletId, note.trim())
+                    if (amt > 0L) onConfirm(amt, paidEpochDay, affectWallet, walletId, note.trim())
                 },
                 shape = RoundedCornerShape(10.dp)
             ) {
