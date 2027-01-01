@@ -42,6 +42,10 @@ fun BukasApp(
 
     var activeTab by rememberSaveable { mutableIntStateOf(0) }
     var debtInitialSubTab by rememberSaveable { mutableIntStateOf(0) }
+    var selectedSettingsSectionName by rememberSaveable { mutableStateOf<String?>(null) }
+    val selectedSettingsSection = selectedSettingsSectionName?.let { name ->
+        runCatching { SettingsSection.valueOf(name) }.getOrNull()
+    }
 
     var showQuickCapture by remember { mutableStateOf(false) }
     var quickCaptureInitialText by remember { mutableStateOf("") }
@@ -173,10 +177,15 @@ fun BukasApp(
         val ext = BukasThemeDefaults.colors
         val today = LocalDate.now().toEpochDay()
 
-        BackHandler(enabled = state.selectedContactDetail != null || state.selectedInstallmentDetail != null) {
+        BackHandler(
+            enabled = state.selectedContactDetail != null ||
+                state.selectedInstallmentDetail != null ||
+                selectedSettingsSection != null
+        ) {
             when {
                 state.selectedContactDetail != null -> viewModel.closeContactDetail()
                 state.selectedInstallmentDetail != null -> viewModel.closeInstallmentDetail()
+                selectedSettingsSection != null -> selectedSettingsSectionName = null
             }
         }
 
@@ -184,7 +193,10 @@ fun BukasApp(
             snackbarHost = { SnackbarHost(snackbarHostState) },
             containerColor = MaterialTheme.colorScheme.background,
             bottomBar = {
-                if (state.selectedContactDetail == null && state.selectedInstallmentDetail == null) {
+                if (state.selectedContactDetail == null &&
+                    state.selectedInstallmentDetail == null &&
+                    selectedSettingsSection == null
+                ) {
                     Column {
                         HorizontalDivider(color = ext.border, thickness = 1.dp)
                         NavigationBar(
@@ -305,6 +317,37 @@ fun BukasApp(
                         onPayTerm = { term -> payInstallmentTarget = PayInstallmentTarget(instDetail, term) },
                         onPayAll = { payInstallmentTarget = PayInstallmentTarget(instDetail, null) },
                         onUnpayTerm = { term -> viewModel.unpayInstallmentTerm(term.id) }
+                    )
+                } else if (selectedSettingsSection != null) {
+                    SettingsDetailScreen(
+                        section = selectedSettingsSection,
+                        settings = state.dashboard.settings,
+                        wallets = state.dashboard.wallets,
+                        updateState = state.updateState,
+                        onBack = { selectedSettingsSectionName = null },
+                        onUpdateSettings = { viewModel.updateSettings(it) },
+                        onTestNotification = { viewModel.testNotification() },
+                        onAddWallet = {
+                            editingWallet = null
+                            showWalletDialog = true
+                        },
+                        onDeleteWallet = { viewModel.deleteWallet(it) },
+                        onAddAccountClick = { showAddAccountDialog = true },
+                        onExportJson = { viewModel.exportBackupJson() },
+                        onImportJson = { viewModel.importBackupJson(it) },
+                        onToggleBiometricLock = onRequestToggleBiometricLock,
+                        onExportPdf = {
+                            pdfExportLauncher.launch("BuKas_${state.cashflow.year}_${String.format("%02d", state.cashflow.month)}.pdf")
+                        },
+                        onExportCsv = {
+                            csvExportLauncher.launch("BuKas_${state.cashflow.year}_${String.format("%02d", state.cashflow.month)}.csv")
+                        },
+                        onCheckUpdates = {
+                            showUpdateSheet = true
+                            viewModel.checkForUpdates(manual = true)
+                        },
+                        onOpenUpdateSheet = { showUpdateSheet = true },
+                        onLoadSampleData = if (BuildConfig.DEBUG) ({ viewModel.loadSampleData() }) else null
                     )
                 } else {
                     when (activeTab) {
@@ -470,30 +513,8 @@ fun BukasApp(
                         else -> SettingsScreen(
                             settings = state.dashboard.settings,
                             wallets = state.dashboard.wallets,
-                            onUpdateSettings = { viewModel.updateSettings(it) },
-                            onTestNotification = { viewModel.testNotification() },
-                            onAddWallet = {
-                                editingWallet = null
-                                showWalletDialog = true
-                            },
-                            onDeleteWallet = { viewModel.deleteWallet(it) },
-                            onAddAccountClick = { showAddAccountDialog = true },
-                            onExportJson = { viewModel.exportBackupJson() },
-                            onImportJson = { viewModel.importBackupJson(it) },
-                            onToggleBiometricLock = onRequestToggleBiometricLock,
-                            onExportPdf = {
-                                pdfExportLauncher.launch("BuKas_${state.cashflow.year}_${String.format("%02d", state.cashflow.month)}.pdf")
-                            },
-                            onExportCsv = {
-                                csvExportLauncher.launch("BuKas_${state.cashflow.year}_${String.format("%02d", state.cashflow.month)}.csv")
-                            },
                             updateState = state.updateState,
-                            onCheckUpdates = {
-                                showUpdateSheet = true
-                                viewModel.checkForUpdates(manual = true)
-                            },
-                            onOpenUpdateSheet = { showUpdateSheet = true },
-                            onLoadSampleData = if (BuildConfig.DEBUG) ({ viewModel.loadSampleData() }) else null
+                            onOpenSection = { selectedSettingsSectionName = it.name }
                         )
                     }
                 }

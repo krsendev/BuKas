@@ -69,6 +69,7 @@ fun PartialPaymentDialog(
                     value = amountText,
                     onValueChange = { amountText = it.filter { c -> c.isDigit() } },
                     label = { Text("Nominal dibayar (Rp)") },
+                    visualTransformation = RupiahVisualTransformation,
                     trailingIcon = {
                         TextButton(onClick = { amountText = debt.remainingAmount.toString() }) {
                             Text("Lunas", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
@@ -303,6 +304,7 @@ fun AddEditWalletDialog(
                     value = balanceText,
                     onValueChange = { balanceText = it.filter { c -> c.isDigit() || c == '-' } },
                     label = { Text("Saldo awal (Rp)") },
+                    visualTransformation = RupiahVisualTransformation,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     shape = RoundedCornerShape(10.dp),
@@ -389,6 +391,7 @@ fun TransferDialog(
                     value = amountText,
                     onValueChange = { amountText = it.filter { c -> c.isDigit() } },
                     label = { Text("Nominal (Rp)") },
+                    visualTransformation = RupiahVisualTransformation,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     shape = RoundedCornerShape(10.dp),

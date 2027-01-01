@@ -253,6 +253,7 @@ fun QuickCaptureSheet(
                         amountText = it.filter { ch -> ch.isDigit() }
                     },
                     label = { Text("Nominal (Rp)") },
+                    visualTransformation = RupiahVisualTransformation,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     shape = RoundedCornerShape(10.dp),
@@ -328,6 +329,7 @@ fun QuickCaptureSheet(
                         value = splitSelfText,
                         onValueChange = { splitSelfText = it.filter { ch -> ch.isDigit() } },
                         label = { Text("Porsi sendiri (Rp)") },
+                        visualTransformation = RupiahVisualTransformation,
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         shape = RoundedCornerShape(10.dp),

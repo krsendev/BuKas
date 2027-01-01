@@ -264,16 +264,22 @@ fun InstallmentsScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
                                 onClick = { onAddInstallment(false) },
-                                shape = RoundedCornerShape(14.dp)
+                                shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
                             ) {
-                                Text("+ Cicilan baru", fontWeight = FontWeight.Bold)
+                                Text("+ Cicilan baru", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                             }
                             OutlinedButton(
                                 onClick = { onAddInstallment(true) },
                                 shape = RoundedCornerShape(14.dp),
-                                border = BorderStroke(1.dp, ext.border)
+                                border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = ext.cardBg,
+                                    contentColor = MaterialTheme.colorScheme.primary
+                                ),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
                             ) {
-                                Text("Sudah berjalan")
+                                Text("+ Sudah berjalan", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                             }
                         }
                     }

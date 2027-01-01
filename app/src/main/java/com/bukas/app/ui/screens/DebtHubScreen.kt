@@ -365,6 +365,7 @@ fun DebtHubScreen(
                                     value = groupAmt,
                                     onValueChange = { groupAmt = it.filter { c -> c.isDigit() } },
                                     label = { Text("Nominal (Rp)") },
+                                    visualTransformation = RupiahVisualTransformation,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                     singleLine = true,
                                     shape = RoundedCornerShape(10.dp),

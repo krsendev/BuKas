@@ -77,12 +77,7 @@ fun AddEditInstallmentSheet(
     var isOngoingMode by remember { mutableStateOf(!isEdit && initialOngoingMode) }
     var amountMode by remember { mutableStateOf("MONTHLY") } // MONTHLY | TOTAL
     var amountText by remember { mutableStateOf(if (existing == null && initialMonthlyAmount != null && initialMonthlyAmount > 0L) initialMonthlyAmount.toString() else "") }
-    val defaultTenor = if (!isEdit && initialOngoingMode) {
-        (initialTenorMonths ?: 12).coerceAtLeast(2)
-    } else {
-        existing?.tenorMonths ?: initialTenorMonths ?: 6
-    }
-    var tenorMonths by remember { mutableIntStateOf(defaultTenor) }
+    val defaultTenor = existing?.tenorMonths ?: initialTenorMonths ?: if (!isEdit && initialOngoingMode) 12 else 6
     var customTenorText by remember { mutableStateOf(defaultTenor.toString()) }
     var dueDay by remember { mutableIntStateOf(existing?.dueDayOfMonth ?: initialBrand.defaultDueDay) }
     var nextDueEpochDay by remember {
@@ -96,7 +91,8 @@ fun AddEditInstallmentSheet(
     var note by remember { mutableStateOf(existing?.note ?: "") }
     var validationError by remember { mutableStateOf<String?>(null) }
 
-    val safeTenor = tenorMonths.coerceIn(1, 120)
+    val parsedTenor = customTenorText.toIntOrNull()
+    val safeTenor = if (isEdit) existing!!.tenorMonths else (parsedTenor ?: 1).coerceIn(1, 120)
     val rawAmount = amountText.toLongOrNull() ?: 0L
     val computedMonthly = when {
         rawAmount <= 0L -> 0L
@@ -108,9 +104,8 @@ fun AddEditInstallmentSheet(
         amountMode == "MONTHLY" -> rawAmount * safeTenor
         else -> rawAmount
     }
-    val minPaid = if (isOngoingMode && safeTenor > 1) 1 else 0
     val clampedAlreadyPaid = if (isOngoingMode) {
-        alreadyPaidCount.coerceIn(minPaid, (safeTenor - 1).coerceAtLeast(0))
+        alreadyPaidCount.coerceIn(0, (safeTenor - 1).coerceAtLeast(0))
     } else {
         0
     }
@@ -165,11 +160,11 @@ fun AddEditInstallmentSheet(
                             onClick = {
                                 isOngoingMode = ongoing
                                 if (ongoing) {
-                                    if (tenorMonths < 2) {
-                                        tenorMonths = 2
-                                        customTenorText = "2"
+                                    alreadyPaidCount = if (safeTenor > 1 && alreadyPaidCount == 0) {
+                                        1
+                                    } else {
+                                        alreadyPaidCount.coerceIn(0, (safeTenor - 1).coerceAtLeast(0))
                                     }
-                                    alreadyPaidCount = alreadyPaidCount.coerceIn(1, (tenorMonths - 1).coerceAtLeast(1))
                                 } else {
                                     alreadyPaidCount = 0
                                 }
@@ -319,6 +314,7 @@ fun AddEditInstallmentSheet(
                                 validationError = null
                             },
                             label = { Text(if (amountMode == "MONTHLY") "Nominal / bln (Rp)" else "Total cicilan (Rp)") },
+                            visualTransformation = RupiahVisualTransformation,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
                             shape = RoundedCornerShape(10.dp),
@@ -329,14 +325,10 @@ fun AddEditInstallmentSheet(
                             onValueChange = { raw ->
                                 val clean = raw.filter { it.isDigit() }
                                 customTenorText = clean
+                                validationError = null
                                 clean.toIntOrNull()?.let { v ->
                                     if (v in 1..120) {
-                                        tenorMonths = if (isOngoingMode && v < 2) 2 else v
-                                        if (isOngoingMode) {
-                                            alreadyPaidCount = alreadyPaidCount.coerceIn(1, (tenorMonths - 1).coerceAtLeast(1))
-                                        } else if (alreadyPaidCount >= tenorMonths) {
-                                            alreadyPaidCount = (tenorMonths - 1).coerceAtLeast(0)
-                                        }
+                                        alreadyPaidCount = alreadyPaidCount.coerceIn(0, (v - 1).coerceAtLeast(0))
                                     }
                                 }
                             },
@@ -433,8 +425,8 @@ fun AddEditInstallmentSheet(
                             Text("Sudah dibayar", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 OutlinedButton(
-                                    onClick = { alreadyPaidCount = (alreadyPaidCount - 1).coerceAtLeast(1) },
-                                    enabled = clampedAlreadyPaid > 1,
+                                    onClick = { alreadyPaidCount = (alreadyPaidCount - 1).coerceAtLeast(0) },
+                                    enabled = clampedAlreadyPaid > 0,
                                     shape = RoundedCornerShape(8.dp),
                                     contentPadding = PaddingValues(0.dp),
                                     modifier = Modifier.size(34.dp)
@@ -462,7 +454,11 @@ fun AddEditInstallmentSheet(
                             )
                         }
                         Text(
-                            text = "Cicilan ke-1 s/d ke-$clampedAlreadyPaid ditandai lunas tanpa memotong saldo dompet.",
+                            text = if (clampedAlreadyPaid > 0) {
+                                "Cicilan ke-1 s/d ke-$clampedAlreadyPaid ditandai lunas tanpa memotong saldo dompet."
+                            } else {
+                                "Belum ada cicilan yang lunas, tagihan dimulai dari ke-1."
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = ext.mutedText
                         )
@@ -507,12 +503,12 @@ fun AddEditInstallmentSheet(
                     if (existing != null) {
                         onUpdate(existing.id, selectedBrand.id, finalProviderName, cleanTitle, dueDay, note.trim())
                     } else {
-                        if (computedTotal <= 0L || computedMonthly <= 0L) {
-                            validationError = "Masukkan nominal cicilan lebih dari 0"
+                        if (parsedTenor == null || parsedTenor !in 1..120) {
+                            validationError = "Isi tenor antara 1 sampai 120 bulan"
                             return@Button
                         }
-                        if (isOngoingMode && safeTenor < 2) {
-                            validationError = "Cicilan berjalan minimal tenor 2 bulan"
+                        if (computedTotal <= 0L || computedMonthly <= 0L) {
+                            validationError = "Masukkan nominal cicilan lebih dari 0"
                             return@Button
                         }
                         val pickedDate = LocalDate.ofEpochDay(nextDueEpochDay)
@@ -522,7 +518,7 @@ fun AddEditInstallmentSheet(
                             cleanTitle,
                             computedTotal,
                             computedMonthly,
-                            safeTenor,
+                            parsedTenor,
                             pickedDate.dayOfMonth,
                             pickedDate.year,
                             pickedDate.monthValue,
@@ -616,6 +612,7 @@ fun PayInstallmentDialog(
                         value = amountText,
                         onValueChange = { amountText = it.filter { c -> c.isDigit() } },
                         label = { Text("Nominal dibayar (Rp)") },
+                        visualTransformation = RupiahVisualTransformation,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         shape = RoundedCornerShape(10.dp),

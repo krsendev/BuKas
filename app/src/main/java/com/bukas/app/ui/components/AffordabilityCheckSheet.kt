@@ -187,6 +187,7 @@ fun AffordabilityCheckSheet(
                 value = priceText,
                 onValueChange = { priceText = it.filter { c -> c.isDigit() } },
                 label = { Text("Harga barang (Rp)") },
+                visualTransformation = RupiahVisualTransformation,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 singleLine = true,
                 shape = RoundedCornerShape(10.dp),

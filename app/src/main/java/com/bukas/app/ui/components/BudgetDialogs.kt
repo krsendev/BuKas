@@ -55,6 +55,7 @@ fun ManageBudgetsDialog(
                     value = limitText,
                     onValueChange = { limitText = it.filter { c -> c.isDigit() } },
                     label = { Text("Batas $category (Rp/bln)") },
+                    visualTransformation = RupiahVisualTransformation,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     shape = RoundedCornerShape(10.dp),
