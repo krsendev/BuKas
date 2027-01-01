@@ -25,7 +25,10 @@ import androidx.compose.ui.unit.dp
 import com.bukas.app.core.Formatters
 import com.bukas.app.core.RecurringBillDto
 import com.bukas.app.core.WalletDto
+import com.bukas.app.ui.PaymentDraft
+import com.bukas.app.ui.RecurringBillDraft
 import com.bukas.app.ui.theme.BukasThemeDefaults
+import java.time.LocalDate
 
 data class RecurringServicePreset(
     val id: String,
@@ -83,6 +86,9 @@ fun RecurringServiceBadge(
 fun AddEditRecurringBillSheet(
     existing: RecurringBillDto? = null,
     wallets: List<WalletDto>,
+    draft: RecurringBillDraft? = null,
+    onDraftChange: (RecurringBillDraft?) -> Unit = {},
+    onResetDraft: () -> Unit = {},
     onDismiss: () -> Unit,
     onSave: (
         existingId: String?,
@@ -98,16 +104,41 @@ fun AddEditRecurringBillSheet(
 ) {
     val ext = BukasThemeDefaults.colors
     val isEdit = existing != null
-    var selectedPreset by remember {
-        mutableStateOf(RecurringServices.resolve(existing?.serviceId ?: "kos"))
+    val defaultWalletId = wallets.firstOrNull { it.isDefault }?.id
+    val restored = remember {
+        if (!isEdit && draft?.hasContent() == true) draft else null
     }
-    var title by remember { mutableStateOf(existing?.title ?: "") }
-    var category by remember { mutableStateOf(existing?.category ?: selectedPreset.defaultCategory) }
-    var amountText by remember { mutableStateOf(existing?.amount?.toString() ?: "") }
-    var dueDay by remember { mutableIntStateOf(existing?.dueDayOfMonth ?: selectedPreset.defaultDueDay) }
-    var walletId by remember { mutableStateOf(existing?.walletId ?: wallets.firstOrNull { it.isDefault }?.id) }
-    var note by remember { mutableStateOf(existing?.note ?: "") }
+    var selectedPreset by remember {
+        mutableStateOf(RecurringServices.resolve(existing?.serviceId ?: restored?.serviceId ?: "kos"))
+    }
+    var title by remember { mutableStateOf(existing?.title ?: restored?.title ?: "") }
+    var category by remember { mutableStateOf(existing?.category ?: restored?.category ?: selectedPreset.defaultCategory) }
+    var amountText by remember { mutableStateOf(existing?.amount?.toString() ?: restored?.amountText ?: "") }
+    var dueDay by remember { mutableIntStateOf(existing?.dueDayOfMonth ?: restored?.dueDay ?: selectedPreset.defaultDueDay) }
+    var walletId by remember {
+        mutableStateOf(
+            existing?.walletId
+                ?: restored?.walletId?.takeIf { id -> wallets.any { it.id == id } }
+                ?: defaultWalletId
+        )
+    }
+    var note by remember { mutableStateOf(existing?.note ?: restored?.note ?: "") }
     var error by remember { mutableStateOf<String?>(null) }
+
+    val currentDraft = RecurringBillDraft(
+        serviceId = selectedPreset.id,
+        title = title,
+        category = category,
+        amountText = amountText,
+        dueDay = dueDay,
+        walletId = walletId,
+        note = note
+    )
+    LaunchedEffect(isEdit, currentDraft) {
+        if (!isEdit) {
+            onDraftChange(currentDraft.takeIf { it.hasContent() })
+        }
+    }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -124,10 +155,35 @@ fun AddEditRecurringBillSheet(
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = if (isEdit) "Edit tagihan rutin" else "Tambah tagihan rutin",
-                style = MaterialTheme.typography.titleLarge
-            )
+            Row(
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = if (isEdit) "Edit tagihan rutin" else "Tambah tagihan rutin",
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f)
+                )
+                if (!isEdit && currentDraft.hasContent()) {
+                    TextButton(
+                        onClick = {
+                            val defaultPreset = RecurringServices.resolve("kos")
+                            selectedPreset = defaultPreset
+                            title = ""
+                            category = defaultPreset.defaultCategory
+                            amountText = ""
+                            dueDay = defaultPreset.defaultDueDay
+                            walletId = defaultWalletId
+                            note = ""
+                            error = null
+                            onResetDraft()
+                        }
+                    ) {
+                        Text("Reset", color = ext.mutedText)
+                    }
+                }
+            }
 
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -308,21 +364,69 @@ fun AddEditRecurringBillSheet(
 fun PayRecurringBillDialog(
     bill: RecurringBillDto,
     wallets: List<WalletDto>,
+    draft: PaymentDraft? = null,
+    onDraftChange: (PaymentDraft?) -> Unit = {},
+    onResetDraft: () -> Unit = {},
     onDismiss: () -> Unit,
     onConfirm: (amount: Long, paidEpochDay: Long, affectWallet: Boolean, walletId: String?, note: String) -> Unit
 ) {
     val ext = BukasThemeDefaults.colors
-    var amountText by remember { mutableStateOf(bill.amount.toString()) }
-    var paidEpochDay by remember { mutableLongStateOf(java.time.LocalDate.now().toEpochDay()) }
-    var affectWallet by remember { mutableStateOf(true) }
-    var walletId by remember { mutableStateOf(bill.walletId ?: wallets.firstOrNull { it.isDefault }?.id ?: wallets.firstOrNull()?.id) }
-    var note by remember { mutableStateOf("") }
+    val today = remember { LocalDate.now().toEpochDay() }
+    val targetKey = "rec:${bill.id}"
+    val defaultAmount = bill.amount.toString()
+    val defaultWalletId = bill.walletId ?: wallets.firstOrNull { it.isDefault }?.id ?: wallets.firstOrNull()?.id
+    val restored = remember(targetKey) { draft?.takeIf { it.targetKey == targetKey } }
+
+    var amountText by remember(targetKey) { mutableStateOf(restored?.amountText ?: defaultAmount) }
+    var paidEpochDay by remember(targetKey) { mutableLongStateOf(restored?.paidEpochDay ?: today) }
+    var affectWallet by remember(targetKey) { mutableStateOf(restored?.affectWallet ?: true) }
+    var walletId by remember(targetKey) {
+        mutableStateOf(
+            restored?.walletId?.takeIf { id -> wallets.any { it.id == id } } ?: defaultWalletId
+        )
+    }
+    var note by remember(targetKey) { mutableStateOf(restored?.noteText ?: "") }
+
+    val currentDraft = PaymentDraft(
+        targetKey = targetKey,
+        amountText = amountText,
+        paidEpochDay = paidEpochDay,
+        noteText = note,
+        affectWallet = affectWallet,
+        walletId = walletId,
+        receiptPath = null
+    )
+    LaunchedEffect(currentDraft) {
+        onDraftChange(currentDraft.takeIf { it.hasChanges(defaultAmount, defaultWalletId, today) })
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(20.dp),
         containerColor = ext.cardBg,
-        title = { Text("Bayar ${bill.title}") },
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Bayar ${bill.title}", modifier = Modifier.weight(1f))
+                if (currentDraft.hasChanges(defaultAmount, defaultWalletId, today)) {
+                    TextButton(
+                        onClick = {
+                            amountText = defaultAmount
+                            paidEpochDay = today
+                            affectWallet = true
+                            walletId = defaultWalletId
+                            note = ""
+                            onResetDraft()
+                        }
+                    ) {
+                        Text("Reset", color = ext.mutedText)
+                    }
+                }
+            }
+        },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),

@@ -39,7 +39,12 @@ data class BukasUiState(
     val groupResult: GroupSimplifyResultDto? = null,
     val updateState: AppUpdateState = AppUpdateState.Idle,
     val dismissedUpdateTag: String? = null,
-    val snackbarMessage: String? = null
+    val snackbarMessage: String? = null,
+    val quickCaptureDraft: QuickCaptureDraft? = null,
+    val installmentDraft: InstallmentDraft? = null,
+    val recurringBillDraft: RecurringBillDraft? = null,
+    val transferDraft: TransferDraft? = null,
+    val paymentDraft: PaymentDraft? = null
 )
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -117,6 +122,46 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun showMessage(msg: String) {
         _state.update { it.copy(snackbarMessage = msg) }
+    }
+
+    fun updateQuickCaptureDraft(draft: QuickCaptureDraft?) {
+        _state.update { it.copy(quickCaptureDraft = draft?.takeIf { d -> d.hasContent() }) }
+    }
+
+    fun clearQuickCaptureDraft() {
+        _state.update { it.copy(quickCaptureDraft = null) }
+    }
+
+    fun updateInstallmentDraft(draft: InstallmentDraft?) {
+        _state.update { it.copy(installmentDraft = draft?.takeIf { d -> d.hasContent() }) }
+    }
+
+    fun clearInstallmentDraft() {
+        _state.update { it.copy(installmentDraft = null) }
+    }
+
+    fun updateRecurringBillDraft(draft: RecurringBillDraft?) {
+        _state.update { it.copy(recurringBillDraft = draft?.takeIf { d -> d.hasContent() }) }
+    }
+
+    fun clearRecurringBillDraft() {
+        _state.update { it.copy(recurringBillDraft = null) }
+    }
+
+    fun updateTransferDraft(draft: TransferDraft?) {
+        _state.update { it.copy(transferDraft = draft?.takeIf { d -> d.hasContent() }) }
+    }
+
+    fun clearTransferDraft() {
+        _state.update { it.copy(transferDraft = null) }
+    }
+
+    fun updatePaymentDraft(draft: PaymentDraft?) {
+        _state.update { it.copy(paymentDraft = draft) }
+    }
+
+    fun clearPaymentDraft() {
+        _state.update { it.copy(paymentDraft = null) }
     }
 
     fun changeMonth(delta: Int) {
@@ -222,6 +267,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 }
             }.onSuccess {
+                _state.update { it.copy(quickCaptureDraft = null) }
                 showMessage("Catatan berhasil disimpan!")
                 onDone()
             }.onFailure {
@@ -251,6 +297,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     occurredEpochDay = occurredEpochDay
                 )
             }.onSuccess {
+                _state.update { it.copy(transferDraft = null) }
                 showMessage("Transfer dicatat!")
                 onDone()
             }.onFailure {
@@ -305,6 +352,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     walletId = walletId
                 )
             }.onSuccess {
+                _state.update { it.copy(paymentDraft = null) }
                 showMessage("Pembayaran tercatat!")
                 onDone()
             }.onFailure {
@@ -372,6 +420,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     note = note
                 )
             }.onSuccess {
+                _state.update { it.copy(installmentDraft = null) }
                 showMessage("Cicilan disimpan")
                 onDone()
             }.onFailure {
@@ -423,6 +472,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     receiptImagePath = receiptPath
                 )
             }.onSuccess {
+                _state.update { it.copy(paymentDraft = null) }
                 showMessage("Pembayaran cicilan tercatat")
                 onDone()
             }.onFailure {
@@ -451,6 +501,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     receiptImagePath = receiptPath
                 )
             }.onSuccess {
+                _state.update { it.copy(paymentDraft = null) }
                 showMessage("Semua sisa cicilan dilunasi")
                 onDone()
             }.onFailure {
@@ -498,6 +549,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     repo.updateRecurringBill(existingId, serviceId, title, category, amount, dueDayOfMonth, walletId, note, true)
                 }
             }.onSuccess {
+                if (existingId == null) {
+                    _state.update { it.copy(recurringBillDraft = null) }
+                }
                 showMessage("Tagihan rutin disimpan")
                 onDone()
             }.onFailure {
@@ -526,6 +580,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     note = note
                 )
             }.onSuccess {
+                _state.update { it.copy(paymentDraft = null) }
                 showMessage("Tagihan rutin dibayar")
                 onDone()
             }.onFailure {

@@ -21,6 +21,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.bukas.app.core.*
+import com.bukas.app.ui.PaymentDraft
+import com.bukas.app.ui.TransferDraft
 import com.bukas.app.ui.theme.BukasThemeDefaults
 import java.time.LocalDate
 import java.util.UUID
@@ -29,17 +31,43 @@ import java.util.UUID
 fun PartialPaymentDialog(
     debt: DebtDto,
     wallets: List<WalletDto>,
+    draft: PaymentDraft? = null,
+    onDraftChange: (PaymentDraft?) -> Unit = {},
+    onResetDraft: () -> Unit = {},
     onDismiss: () -> Unit,
     onConfirm: (amount: Long, paidEpochDay: Long, note: String, affectWallet: Boolean, walletId: String?, receiptPath: String?) -> Unit
 ) {
     val context = LocalContext.current
     val ext = BukasThemeDefaults.colors
-    var amountText by remember { mutableStateOf(debt.remainingAmount.toString()) }
-    var paidEpochDay by remember { mutableLongStateOf(LocalDate.now().toEpochDay()) }
-    var noteText by remember { mutableStateOf("") }
-    var affectWallet by remember { mutableStateOf(true) }
-    var walletId by remember { mutableStateOf(wallets.firstOrNull { it.isDefault }?.id ?: wallets.firstOrNull()?.id) }
-    var receiptPath by remember { mutableStateOf<String?>(null) }
+    val today = remember { LocalDate.now().toEpochDay() }
+    val targetKey = "debt:${debt.id}"
+    val defaultAmount = debt.remainingAmount.toString()
+    val defaultWalletId = wallets.firstOrNull { it.isDefault }?.id ?: wallets.firstOrNull()?.id
+    val restored = remember(targetKey) { draft?.takeIf { it.targetKey == targetKey } }
+
+    var amountText by remember(targetKey) { mutableStateOf(restored?.amountText ?: defaultAmount) }
+    var paidEpochDay by remember(targetKey) { mutableLongStateOf(restored?.paidEpochDay ?: today) }
+    var noteText by remember(targetKey) { mutableStateOf(restored?.noteText ?: "") }
+    var affectWallet by remember(targetKey) { mutableStateOf(restored?.affectWallet ?: true) }
+    var walletId by remember(targetKey) {
+        mutableStateOf(
+            restored?.walletId?.takeIf { id -> wallets.any { it.id == id } } ?: defaultWalletId
+        )
+    }
+    var receiptPath by remember(targetKey) { mutableStateOf(restored?.receiptPath) }
+
+    val currentDraft = PaymentDraft(
+        targetKey = targetKey,
+        amountText = amountText,
+        paidEpochDay = paidEpochDay,
+        noteText = noteText,
+        affectWallet = affectWallet,
+        walletId = walletId,
+        receiptPath = receiptPath
+    )
+    LaunchedEffect(currentDraft) {
+        onDraftChange(currentDraft.takeIf { it.hasChanges(defaultAmount, defaultWalletId, today) })
+    }
 
     val photoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
@@ -53,7 +81,31 @@ fun PartialPaymentDialog(
         shape = RoundedCornerShape(20.dp),
         containerColor = ext.cardBg,
         title = {
-            Text(if (debt.direction == DebtDirection.I_OWE) "Bayar atau cicil hutang" else "Catat pelunasan piutang")
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    if (debt.direction == DebtDirection.I_OWE) "Bayar atau cicil hutang" else "Catat pelunasan piutang",
+                    modifier = Modifier.weight(1f)
+                )
+                if (currentDraft.hasChanges(defaultAmount, defaultWalletId, today)) {
+                    TextButton(
+                        onClick = {
+                            amountText = defaultAmount
+                            paidEpochDay = today
+                            noteText = ""
+                            affectWallet = true
+                            walletId = defaultWalletId
+                            receiptPath = null
+                            onResetDraft()
+                        }
+                    ) {
+                        Text("Reset", color = ext.mutedText)
+                    }
+                }
+            }
         },
         text = {
             Column(
@@ -341,21 +393,66 @@ fun AddEditWalletDialog(
 @Composable
 fun TransferDialog(
     wallets: List<WalletDto>,
+    draft: TransferDraft? = null,
+    onDraftChange: (TransferDraft?) -> Unit = {},
+    onResetDraft: () -> Unit = {},
     onDismiss: () -> Unit,
     onConfirm: (fromId: String, toId: String, amount: Long, occurredEpochDay: Long, note: String) -> Unit
 ) {
     val ext = BukasThemeDefaults.colors
-    var fromId by remember { mutableStateOf(wallets.firstOrNull()?.id ?: "") }
-    var toId by remember { mutableStateOf(wallets.getOrNull(1)?.id ?: wallets.firstOrNull()?.id ?: "") }
-    var amountText by remember { mutableStateOf("") }
-    var occurredEpochDay by remember { mutableLongStateOf(LocalDate.now().toEpochDay()) }
-    var noteText by remember { mutableStateOf("") }
+    val today = remember { LocalDate.now().toEpochDay() }
+    val defaultFromId = wallets.firstOrNull()?.id ?: ""
+    val defaultToId = wallets.getOrNull(1)?.id ?: wallets.firstOrNull()?.id ?: ""
+    val restored = remember { if (draft?.hasContent(today) == true) draft else null }
+
+    var fromId by remember {
+        mutableStateOf(restored?.fromId?.takeIf { id -> wallets.any { it.id == id } } ?: defaultFromId)
+    }
+    var toId by remember {
+        mutableStateOf(restored?.toId?.takeIf { id -> wallets.any { it.id == id } } ?: defaultToId)
+    }
+    var amountText by remember { mutableStateOf(restored?.amountText ?: "") }
+    var occurredEpochDay by remember { mutableLongStateOf(restored?.occurredEpochDay ?: today) }
+    var noteText by remember { mutableStateOf(restored?.noteText ?: "") }
+
+    val currentDraft = TransferDraft(
+        fromId = fromId,
+        toId = toId,
+        amountText = amountText,
+        occurredEpochDay = occurredEpochDay,
+        noteText = noteText
+    )
+    LaunchedEffect(currentDraft) {
+        onDraftChange(currentDraft.takeIf { it.hasContent(today) })
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(20.dp),
         containerColor = ext.cardBg,
-        title = { Text("Transfer antar dompet") },
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Transfer antar dompet", modifier = Modifier.weight(1f))
+                if (currentDraft.hasContent(today)) {
+                    TextButton(
+                        onClick = {
+                            fromId = defaultFromId
+                            toId = defaultToId
+                            amountText = ""
+                            occurredEpochDay = today
+                            noteText = ""
+                            onResetDraft()
+                        }
+                    ) {
+                        Text("Reset", color = ext.mutedText)
+                    }
+                }
+            }
+        },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),

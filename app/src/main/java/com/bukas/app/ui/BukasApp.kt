@@ -357,6 +357,8 @@ fun BukasApp(
                             onOpenQuickCapture = { text, intent ->
                                 quickCaptureInitialText = text
                                 quickCaptureInitialIntent = intent
+                                quickCaptureInitialAmount = null
+                                quickCaptureInitialTitle = ""
                                 showQuickCapture = true
                             },
                             onOpenDebtContact = { viewModel.openContactDetail(it) },
@@ -392,6 +394,7 @@ fun BukasApp(
                             recurringBills = state.recurringBills.bills,
                             onPayRecurring = { payingRecurring = it },
                             onOpenAffordabilityCheck = { showAffordabilitySheet = true },
+                            hasQuickCaptureDraft = state.quickCaptureDraft?.hasContent() == true,
                             availableUpdate = (state.updateState as? AppUpdateState.Available)
                                 ?.release
                                 ?.takeIf { it.tagName != state.dismissedUpdateTag },
@@ -506,6 +509,8 @@ fun BukasApp(
                             onAddDebt = { intent ->
                                 quickCaptureInitialText = ""
                                 quickCaptureInitialIntent = intent
+                                quickCaptureInitialAmount = null
+                                quickCaptureInitialTitle = ""
                                 showQuickCapture = true
                             }
                         )
@@ -530,6 +535,9 @@ fun BukasApp(
                 wallets = state.dashboard.wallets,
                 contacts = state.dashboard.contacts,
                 paydayOfMonth = state.dashboard.settings.paydayOfMonth,
+                draft = state.quickCaptureDraft,
+                onDraftChange = { viewModel.updateQuickCaptureDraft(it) },
+                onResetDraft = { viewModel.clearQuickCaptureDraft() },
                 onParse = { viewModel.parseQuickInput(it) },
                 onDismiss = { showQuickCapture = false },
                 onSave = { intent, amount, title, category, note, contactName, contactPhone, walletId, toWalletId, dueDay, affectWallet, splitSelf, occurredEpochDay, receiptPath ->
@@ -585,6 +593,9 @@ fun BukasApp(
             PartialPaymentDialog(
                 debt = debt,
                 wallets = state.dashboard.wallets,
+                draft = state.paymentDraft,
+                onDraftChange = { viewModel.updatePaymentDraft(it) },
+                onResetDraft = { viewModel.clearPaymentDraft() },
                 onDismiss = { payingDebt = null },
                 onConfirm = { amt, paidEpochDay, note, affect, walletId, receiptPath ->
                     viewModel.recordPayment(
@@ -627,6 +638,9 @@ fun BukasApp(
         if (showTransferDialog) {
             TransferDialog(
                 wallets = state.dashboard.wallets,
+                draft = state.transferDraft,
+                onDraftChange = { viewModel.updateTransferDraft(it) },
+                onResetDraft = { viewModel.clearTransferDraft() },
                 onDismiss = { showTransferDialog = false },
                 onConfirm = { from, to, amt, occurredEpochDay, note ->
                     viewModel.createTransfer(from, to, amt, occurredEpochDay, note) {
@@ -655,6 +669,9 @@ fun BukasApp(
                 initialTenorMonths = instPrefillTenor,
                 monthlyIncome = state.dashboard.monthlyIncome,
                 existingMonthlyCommit = state.dashboard.dueBeforePaydayInstallments + state.dashboard.totalMonthlyRecurring,
+                draft = state.installmentDraft,
+                onDraftChange = { viewModel.updateInstallmentDraft(it) },
+                onResetDraft = { viewModel.clearInstallmentDraft() },
                 onDismiss = { showInstallmentSheet = false },
                 onCreate = { pid, pname, title, total, monthly, tenor, dueDay, firstY, firstM, paidCnt, note ->
                     viewModel.createInstallment(
@@ -691,6 +708,9 @@ fun BukasApp(
                 plan = target.plan,
                 term = target.term,
                 wallets = state.dashboard.wallets,
+                draft = state.paymentDraft,
+                onDraftChange = { viewModel.updatePaymentDraft(it) },
+                onResetDraft = { viewModel.clearPaymentDraft() },
                 onDismiss = { payInstallmentTarget = null },
                 onConfirmSingle = { termId, amt, paidEpochDay, affect, walletId, note, receipt ->
                     viewModel.payInstallmentTerm(
@@ -722,6 +742,9 @@ fun BukasApp(
             AddEditRecurringBillSheet(
                 existing = editingRecurring,
                 wallets = state.dashboard.wallets,
+                draft = state.recurringBillDraft,
+                onDraftChange = { viewModel.updateRecurringBillDraft(it) },
+                onResetDraft = { viewModel.clearRecurringBillDraft() },
                 onDismiss = { showRecurringSheet = false },
                 onSave = { id, sid, title, cat, amt, dueDay, walletId, note ->
                     viewModel.saveRecurringBill(id, sid, title, cat, amt, dueDay, walletId, note) {
@@ -740,6 +763,9 @@ fun BukasApp(
             PayRecurringBillDialog(
                 bill = bill,
                 wallets = state.dashboard.wallets,
+                draft = state.paymentDraft,
+                onDraftChange = { viewModel.updatePaymentDraft(it) },
+                onResetDraft = { viewModel.clearPaymentDraft() },
                 onDismiss = { payingRecurring = null },
                 onConfirm = { amt, paidEpochDay, affect, walletId, note ->
                     viewModel.payRecurringBill(bill.id, amt, paidEpochDay, affect, walletId, note) {

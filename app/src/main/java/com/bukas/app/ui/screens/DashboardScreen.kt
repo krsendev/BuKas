@@ -41,6 +41,7 @@ fun DashboardScreen(
     recurringBills: List<RecurringBillDto> = emptyList(),
     onPayRecurring: (RecurringBillDto) -> Unit = {},
     onOpenAffordabilityCheck: () -> Unit = {},
+    hasQuickCaptureDraft: Boolean = false,
     availableUpdate: AppReleaseInfo? = null,
     onOpenUpdate: () -> Unit = {},
     onDismissUpdate: () -> Unit = {},
@@ -378,9 +379,11 @@ fun DashboardScreen(
                     )
                     Spacer(Modifier.width(12.dp))
                     Text(
-                        text = "Catat cepat...",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = ext.mutedText,
+                        text = if (hasQuickCaptureDraft) "Lanjutkan draf..." else "Catat cepat...",
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontWeight = if (hasQuickCaptureDraft) FontWeight.Medium else FontWeight.Normal
+                        ),
+                        color = if (hasQuickCaptureDraft) MaterialTheme.colorScheme.primary else ext.mutedText,
                         modifier = Modifier.weight(1f)
                     )
                     IconButton(onClick = onOpenAffordabilityCheck, modifier = Modifier.size(36.dp)) {

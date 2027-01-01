@@ -24,6 +24,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.bukas.app.core.*
+import com.bukas.app.ui.InstallmentDraft
+import com.bukas.app.ui.PaymentDraft
 import com.bukas.app.ui.theme.BukasThemeDefaults
 import java.time.LocalDate
 import java.time.YearMonth
@@ -38,6 +40,9 @@ fun AddEditInstallmentSheet(
     initialTenorMonths: Int? = null,
     monthlyIncome: Long = 0L,
     existingMonthlyCommit: Long = 0L,
+    draft: InstallmentDraft? = null,
+    onDraftChange: (InstallmentDraft?) -> Unit = {},
+    onResetDraft: () -> Unit = {},
     onDismiss: () -> Unit,
     onCreate: (
         providerId: String,
@@ -63,33 +68,85 @@ fun AddEditInstallmentSheet(
 ) {
     val ext = BukasThemeDefaults.colors
     val isEdit = existing != null
+    val hasExplicitPrefill = initialTitle.isNotBlank() ||
+        (initialMonthlyAmount != null && initialMonthlyAmount > 0L) ||
+        initialTenorMonths != null
+    val restored = remember {
+        if (!isEdit && !hasExplicitPrefill && draft?.hasContent() == true) draft else null
+    }
     val initialBrand = existing?.let { InstallmentProviders.resolve(it.providerId, it.providerName) }
+        ?: restored?.selectedBrandId?.let { id -> InstallmentProviders.all.firstOrNull { it.id == id } }
         ?: InstallmentProviders.all.first()
+    val defaultNextDueDay = YearMonth.now()
+        .atDay(InstallmentProviders.all.first().defaultDueDay.coerceIn(1, YearMonth.now().lengthOfMonth()))
+        .toEpochDay()
 
-    var category by remember { mutableStateOf(initialBrand.category) }
+    var category by remember {
+        mutableStateOf(
+            restored?.categoryName?.let { runCatching { InstallmentProviderCategory.valueOf(it) }.getOrNull() }
+                ?: initialBrand.category
+        )
+    }
     var selectedBrand by remember { mutableStateOf(initialBrand) }
     var customProviderName by remember {
         mutableStateOf(
-            if (existing != null && (initialBrand.id == "credit_card" || initialBrand.id == "other")) existing.providerName else ""
+            when {
+                existing != null && (initialBrand.id == "credit_card" || initialBrand.id == "other") -> existing.providerName
+                restored != null -> restored.customProviderName
+                else -> ""
+            }
         )
     }
-    var title by remember { mutableStateOf(existing?.title ?: initialTitle) }
-    var isOngoingMode by remember { mutableStateOf(!isEdit && initialOngoingMode) }
-    var amountMode by remember { mutableStateOf("MONTHLY") } // MONTHLY | TOTAL
-    var amountText by remember { mutableStateOf(if (existing == null && initialMonthlyAmount != null && initialMonthlyAmount > 0L) initialMonthlyAmount.toString() else "") }
+    var title by remember { mutableStateOf(existing?.title ?: restored?.title ?: initialTitle) }
+    var isOngoingMode by remember { mutableStateOf(!isEdit && (restored?.isOngoingMode ?: initialOngoingMode)) }
+    var amountMode by remember { mutableStateOf(restored?.amountMode ?: "MONTHLY") } // MONTHLY | TOTAL
+    var amountText by remember {
+        mutableStateOf(
+            when {
+                existing != null -> ""
+                restored != null -> restored.amountText
+                initialMonthlyAmount != null && initialMonthlyAmount > 0L -> initialMonthlyAmount.toString()
+                else -> ""
+            }
+        )
+    }
     val defaultTenor = existing?.tenorMonths ?: initialTenorMonths ?: if (!isEdit && initialOngoingMode) 12 else 6
-    var customTenorText by remember { mutableStateOf(defaultTenor.toString()) }
+    var customTenorText by remember { mutableStateOf(restored?.customTenorText ?: defaultTenor.toString()) }
     var dueDay by remember { mutableIntStateOf(existing?.dueDayOfMonth ?: initialBrand.defaultDueDay) }
     var nextDueEpochDay by remember {
         mutableLongStateOf(
-            YearMonth.now()
-                .atDay(initialBrand.defaultDueDay.coerceIn(1, YearMonth.now().lengthOfMonth()))
-                .toEpochDay()
+            restored?.nextDueEpochDay
+                ?: YearMonth.now()
+                    .atDay(initialBrand.defaultDueDay.coerceIn(1, YearMonth.now().lengthOfMonth()))
+                    .toEpochDay()
         )
     }
-    var alreadyPaidCount by remember { mutableIntStateOf(if (!isEdit && initialOngoingMode) 1 else 0) }
-    var note by remember { mutableStateOf(existing?.note ?: "") }
+    var alreadyPaidCount by remember {
+        mutableIntStateOf(
+            if (isEdit) 0 else (restored?.alreadyPaidCount ?: if (initialOngoingMode) 1 else 0)
+        )
+    }
+    var note by remember { mutableStateOf(existing?.note ?: restored?.note ?: "") }
     var validationError by remember { mutableStateOf<String?>(null) }
+
+    val currentDraft = InstallmentDraft(
+        categoryName = category.name,
+        selectedBrandId = selectedBrand.id,
+        customProviderName = customProviderName,
+        title = title,
+        isOngoingMode = isOngoingMode,
+        amountMode = amountMode,
+        amountText = amountText,
+        customTenorText = customTenorText,
+        nextDueEpochDay = nextDueEpochDay,
+        alreadyPaidCount = alreadyPaidCount,
+        note = note
+    )
+    LaunchedEffect(isEdit, currentDraft) {
+        if (!isEdit) {
+            onDraftChange(currentDraft.takeIf { it.hasContent() })
+        }
+    }
 
     val parsedTenor = customTenorText.toIntOrNull()
     val safeTenor = if (isEdit) existing!!.tenorMonths else (parsedTenor ?: 1).coerceIn(1, 120)
@@ -135,15 +192,45 @@ fun AddEditInstallmentSheet(
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Text(
-                text = when {
-                    isEdit -> "Edit cicilan"
-                    isOngoingMode -> "Catat cicilan berjalan"
-                    else -> "Tambah cicilan"
-                },
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            Row(
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = when {
+                        isEdit -> "Edit cicilan"
+                        isOngoingMode -> "Catat cicilan berjalan"
+                        else -> "Tambah cicilan"
+                    },
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                if (!isEdit && currentDraft.hasContent()) {
+                    TextButton(
+                        onClick = {
+                            val firstBrand = InstallmentProviders.all.first()
+                            category = firstBrand.category
+                            selectedBrand = firstBrand
+                            customProviderName = ""
+                            title = ""
+                            isOngoingMode = initialOngoingMode
+                            amountMode = "MONTHLY"
+                            amountText = ""
+                            customTenorText = (if (initialOngoingMode) 12 else 6).toString()
+                            dueDay = firstBrand.defaultDueDay
+                            nextDueEpochDay = defaultNextDueDay
+                            alreadyPaidCount = if (initialOngoingMode) 1 else 0
+                            note = ""
+                            validationError = null
+                            onResetDraft()
+                        }
+                    ) {
+                        Text("Reset", color = ext.mutedText)
+                    }
+                }
+            }
 
             if (!isEdit) {
                 Row(
@@ -548,6 +635,9 @@ fun PayInstallmentDialog(
     plan: InstallmentPlanDto,
     term: InstallmentTermDto?, // null => settle all remaining terms
     wallets: List<WalletDto>,
+    draft: PaymentDraft? = null,
+    onDraftChange: (PaymentDraft?) -> Unit = {},
+    onResetDraft: () -> Unit = {},
     onDismiss: () -> Unit,
     onConfirmSingle: (termId: String, amount: Long, paidEpochDay: Long, affectWallet: Boolean, walletId: String?, note: String, receiptPath: String?) -> Unit,
     onConfirmAll: (installmentId: String, paidEpochDay: Long, affectWallet: Boolean, walletId: String?, note: String, receiptPath: String?) -> Unit
@@ -555,12 +645,35 @@ fun PayInstallmentDialog(
     val context = LocalContext.current
     val ext = BukasThemeDefaults.colors
     val isAll = term == null
-    var amountText by remember { mutableStateOf((term?.amount ?: plan.remainingAmount).toString()) }
-    var paidEpochDay by remember { mutableLongStateOf(LocalDate.now().toEpochDay()) }
-    var noteText by remember { mutableStateOf("") }
-    var affectWallet by remember { mutableStateOf(true) }
-    var walletId by remember { mutableStateOf(wallets.firstOrNull { it.isDefault }?.id ?: wallets.firstOrNull()?.id) }
-    var receiptPath by remember { mutableStateOf<String?>(null) }
+    val today = remember { LocalDate.now().toEpochDay() }
+    val targetKey = "inst:${plan.id}:${term?.id ?: "ALL"}"
+    val defaultAmount = (term?.amount ?: plan.remainingAmount).toString()
+    val defaultWalletId = wallets.firstOrNull { it.isDefault }?.id ?: wallets.firstOrNull()?.id
+    val restored = remember(targetKey) { draft?.takeIf { it.targetKey == targetKey } }
+
+    var amountText by remember(targetKey) { mutableStateOf(restored?.amountText ?: defaultAmount) }
+    var paidEpochDay by remember(targetKey) { mutableLongStateOf(restored?.paidEpochDay ?: today) }
+    var noteText by remember(targetKey) { mutableStateOf(restored?.noteText ?: "") }
+    var affectWallet by remember(targetKey) { mutableStateOf(restored?.affectWallet ?: true) }
+    var walletId by remember(targetKey) {
+        mutableStateOf(
+            restored?.walletId?.takeIf { id -> wallets.any { it.id == id } } ?: defaultWalletId
+        )
+    }
+    var receiptPath by remember(targetKey) { mutableStateOf(restored?.receiptPath) }
+
+    val currentDraft = PaymentDraft(
+        targetKey = targetKey,
+        amountText = amountText,
+        paidEpochDay = paidEpochDay,
+        noteText = noteText,
+        affectWallet = affectWallet,
+        walletId = walletId,
+        receiptPath = receiptPath
+    )
+    LaunchedEffect(currentDraft) {
+        onDraftChange(currentDraft.takeIf { it.hasChanges(defaultAmount, defaultWalletId, today) })
+    }
 
     val photoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
@@ -574,10 +687,32 @@ fun PayInstallmentDialog(
         shape = RoundedCornerShape(20.dp),
         containerColor = ext.cardBg,
         title = {
-            Text(
-                if (isAll) "Lunasi ${plan.remainingCount} sisa cicilan"
-                else "Bayar cicilan ke-${term.termNumber}"
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    if (isAll) "Lunasi ${plan.remainingCount} sisa cicilan"
+                    else "Bayar cicilan ke-${term.termNumber}",
+                    modifier = Modifier.weight(1f)
+                )
+                if (currentDraft.hasChanges(defaultAmount, defaultWalletId, today)) {
+                    TextButton(
+                        onClick = {
+                            amountText = defaultAmount
+                            paidEpochDay = today
+                            noteText = ""
+                            affectWallet = true
+                            walletId = defaultWalletId
+                            receiptPath = null
+                            onResetDraft()
+                        }
+                    ) {
+                        Text("Reset", color = ext.mutedText)
+                    }
+                }
+            }
         },
         text = {
             Column(

@@ -26,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.bukas.app.core.*
+import com.bukas.app.ui.QuickCaptureDraft
 import com.bukas.app.ui.theme.BukasThemeDefaults
 import kotlinx.coroutines.delay
 import java.time.LocalDate
@@ -40,6 +41,9 @@ fun QuickCaptureSheet(
     wallets: List<WalletDto>,
     contacts: List<ContactSummaryDto>,
     paydayOfMonth: Int,
+    draft: QuickCaptureDraft? = null,
+    onDraftChange: (QuickCaptureDraft?) -> Unit = {},
+    onResetDraft: () -> Unit = {},
     onParse: suspend (String) -> ParsedQuickInputDto?,
     onDismiss: () -> Unit,
     onSave: (
@@ -61,24 +65,77 @@ fun QuickCaptureSheet(
 ) {
     val context = LocalContext.current
     val ext = BukasThemeDefaults.colors
-    val today = LocalDate.now().toEpochDay()
+    val today = remember { LocalDate.now().toEpochDay() }
+    val defaultWalletId = wallets.firstOrNull { it.isDefault }?.id ?: wallets.firstOrNull()?.id
+    val hasExplicitPrefill = initialText.isNotBlank() ||
+        (initialAmount != null && initialAmount > 0L) ||
+        initialTitle.isNotBlank()
+    val restored = remember {
+        if (!hasExplicitPrefill && draft?.hasContent(today) == true) draft else null
+    }
+    var restoredRawInput by remember { mutableStateOf(restored?.rawInput?.takeIf { it.isNotBlank() }) }
 
-    var rawInput by remember { mutableStateOf(initialText) }
-    var intent by remember { mutableStateOf(initialIntent ?: QuickIntent.EXPENSE) }
-    var amountText by remember { mutableStateOf(if (initialAmount != null && initialAmount > 0L) initialAmount.toString() else "") }
-    var titleText by remember { mutableStateOf(initialTitle) }
-    var categoryText by remember { mutableStateOf("") }
-    var noteText by remember { mutableStateOf("") }
-    var contactName by remember { mutableStateOf("") }
-    var contactPhone by remember { mutableStateOf("") }
-    var selectedWalletId by remember { mutableStateOf(wallets.firstOrNull { it.isDefault }?.id ?: wallets.firstOrNull()?.id) }
-    var occurredEpochDay by remember { mutableLongStateOf(today) }
-    var dueDateEpochDay by remember { mutableStateOf<Long?>(null) }
-    var affectWallet by remember { mutableStateOf(true) }
-    var splitSelfText by remember { mutableStateOf("") }
-    var receiptPath by remember { mutableStateOf<String?>(null) }
-    var userEditedManually by remember { mutableStateOf(false) }
+    var rawInput by remember { mutableStateOf(restored?.rawInput ?: initialText) }
+    var intent by remember {
+        mutableStateOf(
+            if (restored != null) initialIntent ?: restored.intent
+            else initialIntent ?: QuickIntent.EXPENSE
+        )
+    }
+    var amountText by remember {
+        mutableStateOf(
+            restored?.amountText
+                ?: if (initialAmount != null && initialAmount > 0L) initialAmount.toString() else ""
+        )
+    }
+    var titleText by remember { mutableStateOf(restored?.titleText ?: initialTitle) }
+    var categoryText by remember { mutableStateOf(restored?.categoryText ?: "") }
+    var noteText by remember { mutableStateOf(restored?.noteText ?: "") }
+    var contactName by remember { mutableStateOf(restored?.contactName ?: "") }
+    var contactPhone by remember { mutableStateOf(restored?.contactPhone ?: "") }
+    var selectedWalletId by remember {
+        mutableStateOf(
+            restored?.selectedWalletId?.takeIf { id -> wallets.any { it.id == id } }
+                ?: defaultWalletId
+        )
+    }
+    var occurredEpochDay by remember { mutableLongStateOf(restored?.occurredEpochDay ?: today) }
+    var dueDateEpochDay by remember { mutableStateOf(restored?.dueDateEpochDay) }
+    var affectWallet by remember {
+        mutableStateOf(
+            if (restored != null) {
+                if (initialIntent == QuickIntent.EXPENSE || initialIntent == QuickIntent.INCOME) true
+                else restored.affectWallet
+            } else {
+                true
+            }
+        )
+    }
+    var splitSelfText by remember { mutableStateOf(restored?.splitSelfText ?: "") }
+    var receiptPath by remember { mutableStateOf(restored?.receiptPath) }
+    var userEditedManually by remember { mutableStateOf(restored?.userEditedManually ?: false) }
     var parsedPreview by remember { mutableStateOf<ParsedQuickInputDto?>(null) }
+
+    val currentDraft = QuickCaptureDraft(
+        rawInput = rawInput,
+        intent = intent,
+        amountText = amountText,
+        titleText = titleText,
+        categoryText = categoryText,
+        noteText = noteText,
+        contactName = contactName,
+        contactPhone = contactPhone,
+        selectedWalletId = selectedWalletId,
+        occurredEpochDay = occurredEpochDay,
+        dueDateEpochDay = dueDateEpochDay,
+        affectWallet = affectWallet,
+        splitSelfText = splitSelfText,
+        receiptPath = receiptPath,
+        userEditedManually = userEditedManually
+    )
+    LaunchedEffect(currentDraft) {
+        onDraftChange(currentDraft.takeIf { it.hasContent(today) })
+    }
 
     LaunchedEffect(rawInput) {
         if (rawInput.isBlank()) {
@@ -88,7 +145,8 @@ fun QuickCaptureSheet(
         delay(120)
         val parsed = onParse(rawInput)
         parsedPreview = parsed
-        if (parsed != null && !userEditedManually) {
+        val isRestoredRaw = restoredRawInput != null && rawInput == restoredRawInput
+        if (parsed != null && !userEditedManually && !isRestoredRaw) {
             if (initialIntent == null) intent = parsed.intent
             parsed.amount?.let { amountText = it.toString() }
             titleText = parsed.title
@@ -110,6 +168,7 @@ fun QuickCaptureSheet(
         if (res.resultCode == Activity.RESULT_OK) {
             val spoken = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
             if (!spoken.isNullOrBlank()) {
+                restoredRawInput = null
                 userEditedManually = false
                 rawInput = spoken
             }
@@ -144,12 +203,39 @@ fun QuickCaptureSheet(
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 BukasMascotAvatar(size = 34.dp)
                 Spacer(Modifier.width(10.dp))
-                Text("Catat cepat", style = MaterialTheme.typography.titleLarge)
+                Text("Catat cepat", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                if (currentDraft.hasContent(today)) {
+                    TextButton(
+                        onClick = {
+                            restoredRawInput = null
+                            rawInput = ""
+                            intent = initialIntent ?: QuickIntent.EXPENSE
+                            amountText = ""
+                            titleText = ""
+                            categoryText = ""
+                            noteText = ""
+                            contactName = ""
+                            contactPhone = ""
+                            selectedWalletId = defaultWalletId
+                            occurredEpochDay = today
+                            dueDateEpochDay = null
+                            affectWallet = true
+                            splitSelfText = ""
+                            receiptPath = null
+                            userEditedManually = false
+                            parsedPreview = null
+                            onResetDraft()
+                        }
+                    ) {
+                        Text("Reset", color = ext.mutedText)
+                    }
+                }
             }
 
             OutlinedTextField(
                 value = rawInput,
                 onValueChange = {
+                    restoredRawInput = null
                     userEditedManually = false
                     rawInput = it
                 },
@@ -327,7 +413,10 @@ fun QuickCaptureSheet(
                 if (intent == QuickIntent.OWED_TO_ME) {
                     OutlinedTextField(
                         value = splitSelfText,
-                        onValueChange = { splitSelfText = it.filter { ch -> ch.isDigit() } },
+                        onValueChange = {
+                            userEditedManually = true
+                            splitSelfText = it.filter { ch -> ch.isDigit() }
+                        },
                         label = { Text("Porsi sendiri (Rp)") },
                         visualTransformation = RupiahVisualTransformation,
                         singleLine = true,
@@ -347,7 +436,13 @@ fun QuickCaptureSheet(
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium
                     )
-                    Switch(checked = affectWallet, onCheckedChange = { affectWallet = it })
+                    Switch(
+                        checked = affectWallet,
+                        onCheckedChange = {
+                            userEditedManually = true
+                            affectWallet = it
+                        }
+                    )
                 }
             }
 
@@ -361,7 +456,10 @@ fun QuickCaptureSheet(
                         val brand = IndonesianBrands.resolve(w.name, w.walletType)
                         FilterChip(
                             selected = selectedWalletId == w.id,
-                            onClick = { selectedWalletId = w.id },
+                            onClick = {
+                                userEditedManually = true
+                                selectedWalletId = w.id
+                            },
                             leadingIcon = { BrandIconBadge(brand = brand, size = 20.dp) },
                             label = { Text(w.name) },
                             shape = RoundedCornerShape(50)
